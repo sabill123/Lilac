@@ -1,6 +1,7 @@
 import { deriveEditionSources } from '../release-images.mjs';
 import { collectOfficialPortrait } from './official-portraits.mjs';
 import { buildCoverMedia, editionReleaseRows } from './cover-media.mjs';
+import { rankArtists, homeRankingSummary } from './artist-popularity.mjs';
 import { officialProfileHandoff } from './profile-handoff.mjs';
 import { collectAssistance } from './assistance.mjs';
 import { fanclubAssistanceSource, offerHasSource } from './assistance-source.mjs';
@@ -1091,13 +1092,23 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
     return a ? publicArtist(a) : null;
   }
 
-  async function artists({ edition = 'kr' } = {}) {
+  /* 순서 = 저장된 최신 차트(출신국 차트, 독립 출처·합의 중심)로 매번 계산한 현재 인기순 — artist-popularity.mjs.
+     현재 점수를 낼 출처가 없으면(차트 미수집·묵음) 예전처럼 저장 chartHits 순서이고 ranking.basis 로 밝힌다.
+     로스터·차트는 읽기만 한다(정렬은 복사본, 저장 없음). 각 항목의 popularity 는 근거(점수·출처별 최고 순위·합의)이며 없으면 null */
+  async function rankedEditionArtists(edition) {
     const list = await roster();
     const want = edition === 'kr' ? ['jp'] : edition === 'jp' ? ['kr'] : ['jp', 'kr'];
-    const rows = list.filter((a) => want.includes(a.origin)).sort((a, b) => (b.chartHits || 0) - (a.chartHits || 0));
+    const charts = await getCharts().catch(() => null);
+    return rankArtists({ rows: list.filter((a) => want.includes(a.origin)), roster: list, charts });
+  }
+  async function artists({ edition = 'kr' } = {}) {
+    const { ordered: rows, popularity, meta } = await rankedEditionArtists(edition);
     await Promise.all([photos.ready(), portraits.ready()]);
     refreshPortraitsFor(rows); refreshPhotosFor(rows);
-    return { items: await Promise.all(rows.map(publicArtist)) };
+    const items = await Promise.all(rows.map(async (a) => ({ ...(await publicArtist(a)), popularity: popularity(a.id) })));
+    const { top, ...ranking } = homeRankingSummary({ meta, ordered: rows, popularity });
+    void top;
+    return { items, ranking: { ...ranking, formula: meta.formula } };
   }
 
   /* ---------- 새 발매 ---------- */
@@ -1291,7 +1302,9 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
     const publicById=new Map(ar.items.map(x=>[x.id,x]));
     /* 화면에 나갈 아티스트의 공식 프로필·사진을 백그라운드로 다시 확인(제한된 큐, 응답은 기다리지 않는다) */
     { const shown=fullRoster.filter(x=>publicById.has(x.id)); refreshPortraitsFor(shown); refreshPhotosFor(shown); }
-    const coverPool=buildCoverMedia({artists:fullRoster.filter(x=>publicById.has(x.id)).map(x=>({...publicById.get(x.id),mergedIds:x.mergedIds||[],appleArtistId:x.appleArtistId})),releases:Array.isArray(rawCoverReleases)?rawCoverReleases:rawCoverReleases?.releases||[],catalog:coverCatalog,concerts:[...v.items,...a.items],edition});
+    /* 표지 후보도 아티스트 API 와 같은 현재 인기순(ar.items 순서)으로 — 로스터 저장 순서가 아니라 */
+    const rosterById=new Map(fullRoster.map(x=>[x.id,x]));
+    const coverPool=buildCoverMedia({artists:ar.items.filter(x=>rosterById.has(x.id)).map(x=>({...x,mergedIds:rosterById.get(x.id).mergedIds||[],appleArtistId:rosterById.get(x.id).appleArtistId})),releases:Array.isArray(rawCoverReleases)?rawCoverReleases:rawCoverReleases?.releases||[],catalog:coverCatalog,concerts:[...v.items,...a.items],edition});
     return {
       ...coverPool,
       edition,
@@ -1305,6 +1318,8 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
       chart,
       releases: rel.items,
       artists: ar.items.slice(0, 72),
+      /* 짧은 순위 근거: 기준(current-charts | stored-chart-hits)·출처별 수집 시각·상태, 표지 후보 정책(상위 16팀 안 최대 8팀), 상위 16 id */
+      artistRanking: { ...ar.ranking, formula: undefined, top: ar.items.slice(0, ar.ranking.coverCandidateLimit).map((x) => ({ id: x.id, rank: x.popularity?.rank ?? null, score: x.popularity?.score ?? null, streamingFamilies: x.popularity?.streamingFamilies ?? null })) },
       fx,
       classifying: v.classifying || 0,
       fetchedAt: new Date().toISOString(),

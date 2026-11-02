@@ -364,13 +364,40 @@ function buildCombined(sources, weights) {
     .map((e, i) => ({ ...e, rank: i + 1, appleRank: e.ranks.apple ?? null, youtubeRank: e.ranks.youtube ?? null }));
 }
 
+/* 원천별 수집 시각. 목록을 실제로 받은 원천만 그 시각을 갖는다(0곡이면 null).
+   ⚠️ 파일 맨 위 updated 는 "이번 실행을 시작한 시각"이라 나라 수집이 실패해 이전 목록이 남아도 새 값으로 바뀐다 —
+   그 값으로 원천 나이를 계산하면 묵은 목록이 새것처럼 보인다(현재 인기순 계산이 그렇게 속았다). 소비자는 이 값과 나라 collectedAt 만 쓴다. */
+export function liveSourceMeta(list, at, error = null) {
+  const n = Array.isArray(list) ? list.length : 0;
+  return { ok: n > 0, count: n, collectedAt: n ? at : null, error: n ? null : (error || '수집 0곡') };
+}
+
+/* 나라별 수집 루프. 성공한 나라만 새 기록(나라 collectedAt 포함)으로 바뀐다.
+   실패한 나라·아직 차례가 안 온 나라는 이전 기록을 그대로 둔다 — 이전 collectedAt·sourceMeta 도 그대로라 새것처럼 보이지 않는다.
+   save 는 나라마다(부분 저장) 부른다. 테스트가 수집기·네트워크 없이 이 동작만 확인할 수 있게 build·save 를 주입받는다. */
+export async function collectCountries(out, prev, { countries = COUNTRIES, build = buildCountry, save = async () => {}, log = console.log } = {}) {
+  for (const c of countries) {
+    try {
+      out.countries[c.code] = { label: c.label, ...(await build(c, prev?.countries?.[c.code] || null)) };
+      await save(out);   // 국가별 부분 저장
+    } catch (e) {
+      // 이전 값은 이미 out 에 깔려 있으므로 그대로 남는다
+      log(`  [${c.label}] 수집 실패 — 이전 데이터 유지: ${String(e).slice(0, 90)}`);
+    }
+  }
+  return out;
+}
+
 async function buildCountry(c, prevCountry = null) {
   console.log(`\n=== ${c.label}(${c.code}) ===`);
   const apple = await appleChart(c.code);
+  const appleAt = new Date().toISOString();
   console.log(`Apple 차트 ${apple.length}곡 수집`);
 
   // Apple 공식 RSS — 스크래핑이 아니라 가장 안정적인 소스
-  const rss = await appleRss(c.code, 50).catch((e) => { console.log(`  Apple RSS 실패: ${e.message}`); return []; });
+  let rssErr = null;
+  const rss = await appleRss(c.code, 50).catch((e) => { rssErr = e.message; console.log(`  Apple RSS 실패: ${e.message}`); return []; });
+  const rssAt = new Date().toISOString();
   console.log(`Apple RSS ${rss.length}곡 수집`);
 
   /* 현지 대표 차트 — 양국 대칭으로 2종씩 수집한다.
@@ -439,6 +466,7 @@ async function buildCountry(c, prevCountry = null) {
   const matched = resolved.filter((x) => x.mv);
   console.log(`MV 매칭 ${matched.length}/${pool.length} (high ${matched.filter((x) => x.mv.confidence === 'high').length})`);
 
+  const youtubeAt = new Date().toISOString();
   const youtube = matched
     .map((x) => ({
       title: x.title, artist: x.artist, artwork: x.artwork, appleUrl: x.appleUrl,
@@ -464,7 +492,11 @@ async function buildCountry(c, prevCountry = null) {
   const sources = { apple: appleOut, appleRss: rssOut, youtube, [local1Name]: local1Out, [local2Name]: local2Out };
   const combined = buildCombined(sources, weights);
 
-  return { ...sources, combined, weights, sourceLabels: SOURCE_LABELS[c.code], sourceMeta };
+  sourceMeta.apple = liveSourceMeta(apple, appleAt);
+  sourceMeta.appleRss = liveSourceMeta(rss, rssAt, rssErr);
+  sourceMeta.youtube = liveSourceMeta(youtube, youtubeAt);
+  /* 나라 collectedAt: 이 나라 수집이 끝까지 성공했을 때만 붙는다(실패하면 throw 라 여기까지 오지 않는다) */
+  return { ...sources, combined, weights, sourceLabels: SOURCE_LABELS[c.code], sourceMeta, collectedAt: new Date().toISOString() };
 }
 
 /** 색인 재구축 — 수집 완료 후에만 호출한다 */
@@ -492,15 +524,7 @@ async function main() {
     limit: LIMIT,
     countries: { ...(prev.countries || {}) },
   };
-  for (const c of COUNTRIES) {
-    try {
-      out.countries[c.code] = { label: c.label, ...(await buildCountry(c, prev.countries?.[c.code] || null)) };
-      await writeFile(path.join(DB, 'charts.json'), JSON.stringify(out, null, 2));   // 국가별 부분 저장
-    } catch (e) {
-      // 이전 값은 이미 out 에 깔려 있으므로 그대로 남는다
-      console.log(`  [${c.label}] 수집 실패 — 이전 데이터 유지: ${String(e).slice(0, 90)}`);
-    }
-  }
+  await collectCountries(out, prev, { save: (o) => writeFile(path.join(DB, 'charts.json'), JSON.stringify(o, null, 2)) });
   await writeFile(path.join(DB, 'charts.json'), JSON.stringify(out, null, 2));
   console.log('\n[완료] db/charts.json 저장');
   for (const c of COUNTRIES) {
