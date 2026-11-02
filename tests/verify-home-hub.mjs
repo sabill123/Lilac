@@ -15,14 +15,12 @@ const flush = async () => { for (let i = 0; i < 40; i++) await Promise.resolve()
 const MUTATION = process.env.HOME_HUB_MUTATION || '';
 const MUTATIONS = {
   'hydrate: chunks of 20 instead of 12': ['Math.ceil(missing.length/12)},(_,i)=>missing.slice(i*12,i*12+12)', 'Math.ceil(missing.length/20)},(_,i)=>missing.slice(i*20,i*20+20)'],
-  'hydrate: 6 workers instead of 3': ['Math.min(3,chunks.length)', 'Math.min(6,chunks.length)'],
   'hydrate: re-request already verified ids': ['const missing=ids.filter(', 'const missing=ids.filter(()=>true)||ids.filter('],
   'hydrate: ids not URL-encoded': ['chunks[at].map(encodeURIComponent).join(\',\')', 'chunks[at].join(\',\')'],
   'hydrate: merge portraits for a different artistId': ['&&x.portrait?.artistId===x.id', ''],
-  'hydrate: workers keep pulling after abort': ['while(cursor<chunks.length&&!parent.signal.aborted)', 'while(cursor<chunks.length)'],
   'hydrate: stale hydrate may remount': ['if(!alive()||parent.signal.aborted||homeAbort!==parent)return;', 'if(!alive())return;'],
   'hydrate: paused state not restored': ['if(paused)root.querySelector', 'if(false)root.querySelector'],
-  'order: support links before visiting': ['<section class="sec" id="secVisiting">', '${supportNavHtml()}<section class="sec" id="secVisiting">'],
+  'order: duplicated support links in the middle': ['<section class="sec" id="secVisiting">', '${supportNavHtml()}<section class="sec" id="secVisiting">'],
   'order: news/chart outside discovery row': ['<div class="h-discovery-row">', '<div class="wrong-discovery-row">'],
   'order: chart before news': ['<section class="sec" id="secNews">', '<aside id="secChart"></aside><section class="sec" id="secNews">'],
 };
@@ -97,18 +95,17 @@ const full = () => ({ ...empty(), visiting: [{ id: 'v1', title: 'Visit' }], rele
   abroad: [{ id: 'ab1', title: 'Abroad' }], news: [{ id: 'n1' }], artists: [{ id: 'a/b', name: '<Artist>', origin: 'jp' }] });
 
 /* ================= section order ================= */
-await check('order: ticket priority, upcoming visiting, festivals, local shows, news with compact chart, then memberships/releases/community', async()=>{
+await check('order: artist/support navigation, tickets/visiting, memberships/releases/community, news/chart, festivals/local shows', async()=>{
  homeData=full();await home.renderHome(root,()=>true);await flush();const h=root.innerHTML;
- const order=['class="cover-empty"','id="secTickets"','id="secVisiting"','id="secFest"','id="secAbroad"','class="h-discovery-row"','id="secNews"','id="secChart"','id="secFanclub"','id="secReleases"','id="secTalkWrap"','class="h-shortcuts"','class="h-goods-search"','id="secArtists"','class="awards-wrap"'];
- const positions=order.map(x=>at(h,x));for(let i=1;i<positions.length;i++)assert.ok(positions[i]>positions[i-1],order[i-1]+' precedes '+order[i]);
- assert.doesNotMatch(h.slice(0,positions[2]),/h-shortcuts|secArtists|secFanclub|h-goods-search/);
+ const order=['class="cover-empty"','class="h-shortcuts"','id="secTickets"','id="secVisiting"','id="secFanclub"','id="secReleases"','id="secTalkWrap"','class="h-discovery-row"','id="secNews"','id="secChart"','id="secFest"','id="secAbroad"','class="h-goods-search"','id="secArtists"','class="awards-wrap"'];
+ const positions=order.map(x=>at(h,x));for(let i=1;i<positions.length;i++)assert.ok(positions[i]>positions[i-1],order[i-1]+' precedes '+order[i]);assert.equal((h.match(/class="h-shortcuts"/g)||[]).length,1,'Only one support navigation');
  assert.doesNotMatch(h,/h-live-row/);assert.match(h,/class="h-discovery-row">\s*<section class="sec" id="secNews">/);
  for(const marker of ['data-poster="v1"','data-release','data-fest="f1"','data-rows="1"','data-chart','data-home-news-ui'])assert.ok(h.includes(marker),marker);
 });
 await check('order: empty sources retain tickets and visiting, do not invent festivals/local shows/releases',async()=>{
  await home.renderHome(root,()=>true);await flush();const h=root.innerHTML;
  assert.ok(at(h,'id="secTickets"')<at(h,'id="secVisiting"'));assert.doesNotMatch(h,/id="secReleases"|id="secFest"|id="secAbroad"/);
- assert.ok(at(h,'id="secNews"')<at(h,'id="secChart"'));assert.ok(at(h,'id="secChart"')<at(h,'id="secFanclub"'));assert.match(box.innerHTML,/불러오지 못했습니다/);assert.match(h,/id="secTalkWrap"/);
+ assert.ok(at(h,'id="secNews"')<at(h,'id="secChart"'));assert.ok(at(h,'id="secFanclub"')<at(h,'id="secNews"'));assert.match(box.innerHTML,/불러오지 못했습니다/);assert.match(h,/id="secTalkWrap"/);
 });
 await check('content: help links, safe identities, unknown fanclub conditions, Japanese strings, no rejected layouts', async () => {
   homeData = full(); clubs = [{ found: true, artistId: 'new/group', artist: '<Artist>', name: '<Club>', overseas: 'unknown', fees: null, checkedAt: '2026-10-25T00:00:00Z' }];
@@ -117,7 +114,7 @@ await check('content: help links, safe identities, unknown fanclub conditions, J
   assert.doesNotMatch(h, /hub-head|hub-search|<details class="hub-stage"|h-discovery(?:["\s])/);
   assert.ok(h.includes('#/community/a%2Fb')); assert.ok(h.includes('&lt;Artist&gt;'));
   assert.match(box.innerHTML, /#\/fanclub\/new%2Fgroup/); assert.match(box.innerHTML, /해외 조건 미확인/); assert.match(box.innerHTML, /회비 미확인/); assert.match(box.innerHTML, /&lt;Club&gt;/); assert.match(box.innerHTML, /원문 수집/);
-  locale = 'ja'; await home.renderHome(root, () => true); await flush(); assert.match(root.innerHTML, /日韓翻訳・入力サポート/); assert.match(root.innerHTML, /アーティストごとの条件・会費/); assert.match(root.innerHTML, /チケット発売・FC先行/); assert.match(root.innerHTML, /日本チャート TOP 10/);
+  locale = 'ja'; await home.renderHome(root, () => true); await flush(); assert.match(root.innerHTML, /日韓翻訳・入力サポート/); assert.match(root.innerHTML, /アーティストごとの条件・会費/); assert.match(root.innerHTML, /これからのチケット受付/); assert.match(root.innerHTML, /日本チャート TOP 10/);
 });
 
 /* ================= cover hydration ================= */
@@ -125,47 +122,16 @@ const idOf = i => i === 10 ? 'id,10' : i === 11 ? 'id/11&x' : 'id' + i; // comma
 const pool = (n, valid = 0) => ({ ...empty(), edition: 'all', visiting: [{ id: 'v', title: 'V' }],
   artists: Array.from({ length: n }, (_, i) => ({ id: idOf(i), name: 'N' + i, ...(i < valid ? { portrait: fresh(idOf(i)) } : {}) })),
   coverReleases: Array.from({ length: n }, (_, i) => rel('r' + i, idOf(i))) });
-await check('hydrate: 70-artist pool -> at most 60 candidates; only missing ids requested in chunks of <=12 with <=3 workers', async () => {
-  homeData = pool(70, 5); const ids = realCover.coverCandidateIds(homeData); assert.equal(ids.length, 60);
-  await home.renderHome(root, () => true); await flush();
-  assert.equal(portraitReqs.length, 3, 'Exactly three workers start'); assert.equal(maxInflight, 3);
-  for (let i = 0; i < 6 && portraitReqs.some(r => !r.done); i++) { const r = portraitReqs.find(x => !x.done); r.done = true; r.gate.resolve({ items: r.ids.map(id => ({ id, portrait: fresh(id) })) }); await flush(); assert.ok(maxInflight <= 3, 'Never more than 3 in flight'); }
-  const requested = portraitReqs.flatMap(r => r.ids);
-  assert.equal(portraitReqs.length, 5, '55 missing ids -> 5 requests'); assert.ok(portraitReqs.every(r => r.ids.length >= 1 && r.ids.length <= 12), portraitReqs.map(r => r.ids.length).join(','));
-  assert.deepEqual([...requested].sort(), JSON.parse(JSON.stringify(ids)).slice(5).sort(), 'Exactly the 55 candidates without a fresh valid portrait; none of the 10 non-candidates');
-  assert.equal(new Set(requested).size, requested.length, 'No id requested twice');
-  for (const r of portraitReqs) { assert.equal(r.url.split('?ids=')[1].split(',').length, r.ids.length, 'Comma inside an id is encoded, not a separator'); assert.ok(r.opts?.signal && !r.opts.signal.aborted, 'Request carries the live home signal'); }
-  assert.ok(requested.includes('id,10') && requested.includes('id/11&x'), 'Special-character ids round-trip through the chunk URL');
-  assert.ok(!requested.some(id => ['id0', 'id1', 'id2', 'id3', 'id4'].includes(id)), 'Already-verified ids are not re-requested');
+await check('hydrate: only top 16 candidates, missing ids in <=12 batches, never requesting the long tail',async()=>{
+ homeData=pool(70,5);const ids=realCover.coverCandidateIds(homeData);assert.equal(ids.length,16);await home.renderHome(root,()=>true);await flush();assert.equal(portraitReqs.length,1);assert.equal(maxInflight,1);for(const r of portraitReqs)r.gate.resolve({items:r.ids.map(id=>({id,portrait:fresh(id)}))});await flush();const requested=portraitReqs.flatMap(r=>r.ids);assert.equal(requested.length,11);assert.ok(portraitReqs.every(r=>r.ids.length<=12));assert.deepEqual([...requested].sort(),JSON.parse(JSON.stringify(ids)).slice(5).sort());assert.equal(new Set(requested).size,requested.length);for(const r of portraitReqs){assert.equal(r.url.split('?ids=')[1].split(',').length,r.ids.length);assert.ok(r.opts.signal&&!r.opts.signal.aborted)}assert.ok(requested.includes('id,10')&&requested.includes('id/11&x'));assert.ok(!requested.some(id=>['id0','id1','id2','id3','id4','id16','id69'].includes(id)));
 });
-await check('hydrate: merge only matching portraits, tolerate a failed chunk, remount cover once with paused state preserved', async () => {
-  homeData = pool(20, 0); await home.renderHome(root, () => true); await flush();
-  assert.match(root.innerHTML, /class="cover-empty" data-pending="true"/, 'Pending message while portraits are verified'); home.leaveHome(); await flush(); portraitReqs.length = 0;
-  homeData = pool(30, 3); await home.renderHome(root, () => true); await flush();
-  assert.match(root.innerHTML, /data-slides="id0\|id1\|id2"/, 'Already-verified artists show immediately');
-  const firstMount = mounts.at(-1); root.heroPaused = true;
-  const [a, b, c] = portraitReqs; assert.equal(portraitReqs.length, 3); assert.deepEqual(portraitReqs.map(r => r.ids.length), [12, 12, 3]);
-  a.gate.resolve({ items: [...a.ids.map(id => ({ id, portrait: fresh(id) })), { id: 'not-a-candidate', portrait: fresh('not-a-candidate') }, { id: a.ids[0], portrait: fresh('someone-else') }] });
-  b.gate.reject(new Error('offline'));
-  c.gate.resolve({ items: c.ids.map(id => ({ id, portrait: { ...fresh(id), artistId: 'other' } })) });
-  await flush();
-  const shown = (root.innerHTML.match(/data-slides="([^"]*)"/)?.[1] || '').split('|').filter(Boolean).map(s => s.replaceAll('&amp;', '&'));
-  assert.equal(root.heroReplacements, 1, 'Hero replaced once'); assert.ok(shown.length > 0 && shown.length <= 12, `slides ${shown.length}`);
-  assert.ok(shown.every(id => a.ids.includes(id) || ['id0', 'id1', 'id2'].includes(id)), 'Only ids from the successful matching chunk gained a profile');
-  assert.ok(!shown.includes('not-a-candidate')); assert.ok(shown.includes(a.ids[0]), 'Mismatched duplicate did not overwrite the valid portrait');
-  const last = coverHtmlCalls.at(-1); assert.equal(last.portraitsPending, false); assert.ok(!last.artists.some(x => x.id === 'not-a-candidate'));
-  assert.ok(last.artists.filter(x => c.ids.includes(x.id)).every(x => !x.portrait), 'Portrait for a different artistId is never merged');
-  assert.equal(firstMount.signal.aborted, true, 'Old cover mount aborted'); assert.notEqual(mounts.at(-1), firstMount); assert.equal(mounts.at(-1).signal.aborted, false);
-  assert.equal(root.motionClicks, 1, 'Paused state re-applied after remount');
+await check('hydrate: partial failure and wrong identities stay rejected, single remount preserves pause',async()=>{
+ homeData=pool(20,0);await home.renderHome(root,()=>true);await flush();assert.match(root.innerHTML,/class="cover-empty" data-pending="true"/);home.leaveHome();await flush();portraitReqs.length=0;
+ homeData=pool(30,3);await home.renderHome(root,()=>true);await flush();const firstMount=mounts.at(-1);root.heroPaused=true;const[a,b]=portraitReqs;assert.equal(portraitReqs.length,2);assert.deepEqual(portraitReqs.map(r=>r.ids.length),[12,1]);const wrong=a.ids.at(-1);a.gate.resolve({items:[...a.ids.slice(0,-1).map(id=>({id,portrait:fresh(id)})),{id:wrong,portrait:fresh('other')},{id:'not-a-candidate',portrait:fresh('not-a-candidate')},{id:a.ids[0],portrait:fresh('someone-else')}]});b.gate.reject(Error('offline'));await flush();const shown=(root.innerHTML.match(/data-slides="([^"]*)"/)?.[1]||'').split('|').filter(Boolean);assert.equal(root.heroReplacements,1);assert.ok(shown.length>0&&shown.length<=8);assert.ok(shown.every(id=>a.ids.includes(id)||['id0','id1','id2'].includes(id)));assert.ok(shown.includes(a.ids[0]));assert.ok(!shown.includes('not-a-candidate'));const last=coverHtmlCalls.at(-1);assert.equal(last.portraitsPending,false);assert.ok(!last.artists.some(x=>x.id==='not-a-candidate'));assert.ok(last.artists.filter(x=>x.id===wrong||b.ids.includes(x.id)).every(x=>!x.portrait));assert.equal(firstMount.signal.aborted,true);assert.notEqual(mounts.at(-1),firstMount);assert.equal(mounts.at(-1).signal.aborted,false);assert.equal(root.motionClicks,1);
 });
-await check('hydrate: superseded or left home never remounts and stops pulling further chunks', async () => {
-  homeData = pool(60, 0); await home.renderHome(root, () => true); await flush(); const stale = [...portraitReqs]; assert.equal(stale.length, 3);
-  const staleMounts = mounts.length; homeData = full(); await home.renderHome(root, () => true); await flush(); const replacedBefore = root.heroReplacements;
-  assert.ok(stale.every(r => r.opts.signal.aborted), 'Old requests receive an aborted signal');
-  for (const r of stale) r.gate.resolve({ items: r.ids.map(id => ({ id, portrait: fresh(id) })) }); await flush();
-  assert.equal(portraitReqs.length, 3, 'Workers stop after abort (no 4th/5th chunk)'); assert.equal(root.heroReplacements, replacedBefore, 'Stale hydrate cannot replace the newer hero'); assert.equal(mounts.length, staleMounts + 1);
-  homeData = pool(50, 0); await home.renderHome(root, () => true); await flush(); const reqs = [...portraitReqs.slice(3)]; assert.equal(reqs.length, 3); home.leaveHome();
-  for (const r of reqs) r.gate.resolve({ items: r.ids.map(id => ({ id, portrait: fresh(id) })) }); await flush(); assert.equal(portraitReqs.length, 6, 'leaveHome stops the remaining 2 chunks'); assert.equal(root.heroReplacements, replacedBefore);
+await check('hydrate: superseded/left home abort both bounded requests and never remount stale responses',async()=>{
+ homeData=pool(60,0);await home.renderHome(root,()=>true);await flush();const stale=[...portraitReqs];assert.equal(stale.length,2);const staleMounts=mounts.length;homeData=full();await home.renderHome(root,()=>true);await flush();const replacedBefore=root.heroReplacements;assert.ok(stale.every(r=>r.opts.signal.aborted));for(const r of stale)r.gate.resolve({items:r.ids.map(id=>({id,portrait:fresh(id)}))});await flush();assert.equal(portraitReqs.length,2);assert.equal(root.heroReplacements,replacedBefore);assert.equal(mounts.length,staleMounts+1);
+ homeData=pool(50,0);await home.renderHome(root,()=>true);await flush();const reqs=portraitReqs.slice(2);assert.equal(reqs.length,2);home.leaveHome();for(const r of reqs)r.gate.resolve({items:r.ids.map(id=>({id,portrait:fresh(id)}))});await flush();assert.equal(portraitReqs.length,4);assert.equal(root.heroReplacements,replacedBefore);
 });
 await check('hydrate: nothing to request when every candidate is already verified, or there are no candidates', async () => {
   homeData = pool(12, 12); await home.renderHome(root, () => true); await flush();
@@ -215,4 +181,4 @@ if (controls.missed.length || controls.skipped.length || controls.invalid.length
 for (const { name, e } of failures) console.error(`FAIL ${name}\n  ${String(e?.message || e).split('\n').join('\n  ')}`);
 if (process.env.HUB_DEBUG) for (const { e } of failures) console.error(e?.stack);
 if (failures.length) { console.error(`\n${failures.length}/${total} home checks failed (${passed} passed)`); process.exit(1); }
-console.log(`PASS home (${total} checks): cover -> tickets -> visiting -> festivals -> local -> news/compact chart -> fanclub -> releases -> community -> tools -> artist index -> awards; no support blocks before visiting; hydration <=60 candidates in <=12-id chunks with <=3 workers, only missing ids, matching-only merge, failed-chunk tolerance, single remount with paused state, stale/leave fencing, origin-guarded ids; refresh preservation`);
+console.log(`PASS home (${total} checks): cover -> tools -> tickets -> visiting -> fanclub -> releases -> community -> news/compact chart -> festivals/local -> artist index -> awards; one support navigation; hydration <=16 candidates in <=12-id chunks (at most 2 requests), only missing ids, matching-only merge, failed-chunk tolerance, single remount with paused state, stale/leave fencing, origin-guarded ids; refresh preservation`);

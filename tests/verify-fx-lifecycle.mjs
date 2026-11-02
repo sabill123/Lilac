@@ -99,14 +99,7 @@ test('installation is idempotent and teardown cancels queued work', () => {
   const h = harness(); const cleanup = h.fx.installFx(); assert.equal(h.fx.installFx(), cleanup); assert.equal(h.active(), 1);
   h.mutations(); assert.equal(h.frames.size, 1); assert.equal(typeof cleanup, 'function'); cleanup(); assert.equal(h.frames.size, 0); assert.equal(h.active(), 0); assert.equal(h.window.count(), 0);
 });
-test('glide disconnects both observers, cancels frame, and can rebind', () => {
-  const h = harness(), box = new h.Element(), selected = new h.Element(); selected.classList.add('on'); box.append(selected);
-  h.document.querySelectorAll = sel => sel === '.chips' ? [box] : [];
-  const cleanup = h.fx.installFx(); assert.equal(box.dataset.fxGlide, 'invert'); assert.equal(box.children.length, 2);
-  h.mutations(); assert.ok(h.frames.size); box.isConnected = false; h.document.querySelectorAll = () => []; h.mutations(); h.frame();
-  assert.equal(box.dataset.fxGlide, undefined); assert.equal(box.children.length, 1); assert.equal(h.active(), 1);
-  box.isConnected = true; h.document.querySelectorAll = sel => sel === '.chips' ? [box] : []; h.mutations(); h.frame(); assert.equal(box.children.length, 2); cleanup(); assert.equal(h.active(), 0);
-});
+test('generic installation never creates gliding selection decoration or an automatic pointer effect',()=>{const h=harness(),box=new h.Element(),selected=new h.Element();selected.classList.add('on');box.append(selected);h.document.querySelectorAll=sel=>sel==='.chips'?[box]:[];const cleanup=h.fx.installFx();assert.equal(box.dataset.fxGlide,undefined);assert.equal(box.children.length,1);assert.equal(h.frames.size,0);h.mutations();h.frame();assert.equal(box.children.length,1);assert.equal(box.count(),0);cleanup();assert.equal(h.active(),0);assert.equal(h.frames.size,0)});
 test('generic installation leaves headings and below-fold sections intact', () => {
   const h = harness(), title = new h.Element(), sec = new h.Element(); title.textContent = 'Task title';
   h.document.querySelectorAll = sel => sel.includes('h1') ? [title] : sel.includes('#page >') ? [sec] : [];

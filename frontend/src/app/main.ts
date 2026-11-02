@@ -43,6 +43,7 @@ import { sharedServerClock, mountServerClock, ticketBoundaries, SERVER_CLOCK_LAB
 import './server-clock.css';
 import { installContentLocalization } from './content-localization';
 import './content-localization.css';
+import './home-v2.css';
 
 type SiteModule = typeof import('../site');
 let sitePromise: Promise<SiteModule> | null = null;
@@ -88,7 +89,7 @@ function renderShell() {
       </nav>
       <form class="header-search" role="search"><label class="sr-only" for="headerQuery">${t('search.go')}</label>${icon('i-search')}<input id="headerQuery" name="q" type="search" maxlength="160" placeholder="${getLocale() === 'ja' ? 'アーティスト・公演を検索' : '아티스트·공연 검색'}" autocomplete="off"><button type="submit" aria-label="${t('search.go')}">${icon('i-chev-r', 'ic sm')}</button></form>
       ${productNavigationHtml([...NAV.map(n => ({ r: n.r, href: n.href, label: navLabel(n.k) })), { r: 'my', href: '#/my', label: t('nav.my') }, ...['guide', 'about', 'faq', 'terms', 'privacy', 'contact', 'status'].map(r => ({ r, href: `#/${r}`, label: t(r === 'guide' ? 'nav.guide' : `foot.${r}`) })), ...(!state.me ? [{ r: 'login', href: '#/login', label: t('nav.login') }] : [])], getLocale() === 'ja')}
-      <div class="hdr-tools">
+      <div class="hdr-tools"><div class="header-server-time" id="headerServerClock"></div>
         <a class="hdr-ic m-search" href="#/search" aria-label="${t('search.go')}">${icon('i-search')}</a>
         <div class="edp">
           <button type="button" class="ed-btn" id="edBtn" aria-haspopup="true" aria-expanded="false" aria-controls="edMenu" title="${esc(t('ed.label'))}">${icon('i-globe', 'ic sm')}<span>${esc(t(`ed.short.${ed}`))}</span></button>
@@ -98,12 +99,12 @@ function renderShell() {
               ${eds.map((e) => `<button type="button" role="radio" aria-checked="${e === ed}" data-ed="${e}" tabindex="${e === ed ? 0 : -1}"><b>${esc(t(`ed.${e}`))}</b><span>${esc(t(`ed.${e}.desc`))}</span></button>`).join('')}
             </div>
             <div class="ed-lang"><span>${esc(t('lang'))}</span><button type="button" id="langBtn" data-lang="ko" aria-pressed="${getLocale() === 'ko'}">한국어</button><button type="button" data-lang="ja" aria-pressed="${getLocale() === 'ja'}">日本語</button></div>
+            <details class="ed-translation"><summary>${getLocale()==='ja'?'翻訳設定':'번역 설정'}</summary><div class="content-language-bar" id="contentLanguageBar"></div></details>
           </div>
         </div>
         ${state.me ? `<a class="hdr-me" href="#/my" aria-label="${t('nav.my')}"><span>${esc((state.me.name || '?').slice(0, 1))}</span></a>` : `<a class="hdr-login" href="#/login">${t('nav.login')}</a>`}
       </div>
     </div>
-    <div class="header-server-time" id="headerServerClock"></div><div class="content-language-bar" id="contentLanguageBar"></div>
     <nav class="gnb-m" aria-label="${getLocale() === 'ja' ? 'メニュー' : '메뉴'}"><div class="gnb-m-in">${NAV.map((n) => `<a href="${n.href}" data-r="${n.r}">${navLabel(n.k)}</a>`).join('')}</div></nav>`;
   $('mnav').innerHTML = MOBILE_NAV.map((r) => {
     const n = NAV.find((x) => x.r === r) || { r: 'my', href: '#/my', k: 'nav.my', ic: 'i-user' };

@@ -2,68 +2,13 @@
    cover flow and marquee retain their own controls and lifetime. */
 
 import { getLocale } from './i18n';
-import { installKinetic } from './kinetic-scene';
+
 
 const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const fine = () => matchMedia('(hover: hover) and (pointer: fine)').matches;
 
 /** Public route hook retained; effects retire when their actual DOM leaves. */
 export function markRoute() { sweepEffects(); }
-
-/* ---------- 1. 미끄러지는 선택 표시 (Segmented Control) ---------- */
-type GlideKind = 'invert' | 'raise' | 'line';
-const GLIDE: [string, GlideKind][] = [
-  ['.chips', 'invert'],
-  ['.tl-tabs', 'invert'],
-  ['.seg', 'raise'],
-  ['.tabs', 'line'],
-  ['.hdr .gnb', 'line'],
-];
-const ACTIVE = '.on, [aria-selected="true"], [aria-current="page"]';
-
-function glide(box: HTMLElement, kind: GlideKind) {
-  if (box.dataset.fxGlide || !box.isConnected) return;
-  const life = flowLifetime(box);
-  let raf = 0;
-  box.dataset.fxGlide = kind;
-  const bar = document.createElement('span');
-  bar.className = `fx-glide fx-glide-${kind}`;
-  bar.setAttribute('aria-hidden', 'true');
-  box.append(bar); // 앞에 넣으면 기존 :first-child 규칙(첫 탭 왼쪽 여백 등)이 깨진다
-  let lastX = -1;
-  let first = true;
-  const place = () => {
-    if (!life.alive()) return;
-    if (bar.parentNode !== box) box.append(bar); // 화면 코드가 안쪽을 다시 그리면 다시 붙인다
-    const items = Array.from(box.children).filter((el) => el !== bar) as HTMLElement[];
-    const on = items.find((el) => el.matches(ACTIVE)) || items.map((el) => el.querySelector<HTMLElement>(ACTIVE)).find(Boolean);
-    if (!on || !on.offsetWidth) { bar.style.opacity = '0'; return; }
-    /* 밑줄은 글자 폭에만(탭의 좌우 여백 제외) */
-    const cs = kind === 'line' ? getComputedStyle(on) : null;
-    const pl = cs ? parseFloat(cs.paddingLeft) || 0 : 0;
-    const pr = cs ? parseFloat(cs.paddingRight) || 0 : 0;
-    const x = on.offsetLeft + pl;
-    const right = box.scrollWidth - (on.offsetLeft + on.offsetWidth) + pr;
-    bar.dataset.dir = lastX < 0 || x === lastX ? '' : x > lastX ? 'right' : 'left';
-    bar.style.transition = first || reduce() ? 'none' : '';
-    bar.style.left = `${x}px`;
-    bar.style.right = `${Math.max(0, right)}px`;
-    if (kind === 'line') { bar.style.top = ''; bar.style.height = ''; }
-    else { bar.style.top = `${on.offsetTop}px`; bar.style.height = `${on.offsetHeight}px`; bar.style.borderRadius = getComputedStyle(on).borderRadius; }
-    bar.style.opacity = '1';
-    if (first) { void bar.offsetWidth; first = false; }
-    lastX = x;
-  };
-  place();
-  const changed = new MutationObserver(() => {
-    if (!life.alive() || raf) return;
-    raf = requestAnimationFrame(() => { raf = 0; place(); });
-  });
-  changed.observe(box, { subtree: true, attributes: true, attributeFilter: ['class', 'aria-selected', 'aria-current', 'hidden'], childList: true });
-  const sizing = new ResizeObserver(() => { first = true; place(); });
-  sizing.observe(box);
-  life.cleanup(() => { changed.disconnect(); sizing.disconnect(); cancelAnimationFrame(raf); bar.remove(); delete box.dataset.fxGlide; });
-}
 
 /* ---------- 2. 굴러가는 숫자 (Number Ticker) ---------- */
 const easeOut4 = (t: number) => 1 - Math.pow(1 - t, 4);
@@ -116,7 +61,6 @@ export function ticker(el: HTMLElement, { delay = 0, from0 = false } = {}) {
   };
   if (delay > 0) timer = window.setTimeout(roll, delay); else roll();
 }
-const TICK_SEL = '.chip .n, .tl-cap small, .soc-like .n, #aCount, [data-tick]';
 
 /* ---------- 4. 기우는 카드 (holo 3D card — 빛 반사 없이) ---------- */
 export function tilt(el: HTMLElement, max = 7) {
@@ -148,7 +92,6 @@ export function tilt(el: HTMLElement, max = 7) {
   }, { signal });
   life.cleanup(() => { cancelAnimationFrame(raf); el.classList.remove('fx-tilt', 'is-tilting'); el.style.removeProperty('--rx'); el.style.removeProperty('--ry'); delete el.dataset.fxTilt; });
 }
-const TILT_SEL = '.tl-pd-imgbox, .pdp-img, [data-tilt]';
 
 /* ---------- 5. 커버 플로 (Cover Flow) ---------- */
 export type FlowItem = { id: string; image: string | null; title: string; sub: string; href?: string; initial?: string };
@@ -432,22 +375,15 @@ export function bindBoard(root: HTMLElement) {
 }
 
 /* ---------- 덧입히기 ---------- */
-function enhance(scope: ParentNode) {
-  for (const [sel, kind] of GLIDE) scope.querySelectorAll<HTMLElement>(sel).forEach((b) => glide(b, kind));
-  scope.querySelectorAll<HTMLElement>(TICK_SEL).forEach((el) => ticker(el));
-  scope.querySelectorAll<HTMLElement>(TILT_SEL).forEach((el) => tilt(el));
-}
 let installation: (() => void) | null = null;
 export function installFx() {
   if (installation) return installation;
   let raf = 0;
-  /* Staged reveal and the ribbon band ride this observer's ticks; they add no document observer. */
-  const kinetic = installKinetic();
-  const run = () => { raf = 0; sweepEffects(); enhance(document); kinetic.scan(document); };
+  // Route content is immediately readable. No automatic tilt, number roll, moving underline or decorative WebGL.
+  const run = () => { raf = 0; sweepEffects(); };
   const observer = new MutationObserver(() => { if (!raf) raf = requestAnimationFrame(run); });
   const destroy = () => {
     observer.disconnect(); cancelAnimationFrame(raf); raf = 0;
-    kinetic.destroy();
     for (const effect of [...effects]) effect.destroy();
     window.removeEventListener('pagehide', destroy);
     installation = null;

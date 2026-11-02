@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** Actual home-cover module (plus actual i18n/ui/cards) transpiled into a controlled VM.
- * Contract: per artist a CURRENT verified official profile (2s) then that artist's own album cover or
- * official/event concert image (2s), then the next artist. Fake DOM / Image readiness / virtual clock /
+ * Contract: per artist a CURRENT verified official profile (6s) then that artist's own album cover or
+ * official/event concert image (6s), then the next artist. Fake DOM / Image readiness / virtual clock /
  * IntersectionObserver / matchMedia only. No network, browser, backend, storage, credentials or production env.
  * node tests/verify-home-cover.mjs            -> suite + negative-control mutations (child processes of this file)
  * HOME_COVER_MUTATION=<name> node tests/...   -> internal: run the suite against one mutated copy, print JSON */
@@ -42,10 +42,11 @@ const MUTATIONS = {
   'ranking: follow concert/release order instead of artist ranking': ['const ids=[...artists.keys()].filter(id=>eligible.has(id));', 'const ids=[...eligible];'],
   'pool: coverReleases ignored': ['...(d.coverReleases||[]),', ''],
   'pool: coverConcerts ignored': ['...(d.coverConcerts||[]),', ''],
-  'bounds: 6 slides instead of 12': ['}).slice(0,12);', '}).slice(0,6);'],
-  'bounds: 12 candidate ids instead of 60': ['ownedCandidates(d).slice(0,60)', 'ownedCandidates(d).slice(0,12)'],
+  'bounds: 6 slides instead of 8': ['}).slice(0,8);', '}).slice(0,6);'],
+  'bounds: 12 candidate ids instead of 16': ['ownedCandidates(d).slice(0,16)', 'ownedCandidates(d).slice(0,12)'],
   'dedup: cross-artist image reuse allowed': ['||usedImages.has(image)||usedImages.has(secondary.image)', ''],
-  'labels: visible 2s frame label returns': ['<h2 class="cover-name">', '<span>공식 프로필 · 2초</span><h2 class="cover-name">'],
+  'ranking: long-tail media replaces unavailable leading artists': ['for(const id of [...artists.keys()].slice(16))artists.delete(id);',''],
+  'labels: visible 2s frame label returns': ['<h2 class="cover-name" data-public-name>', '<span>공식 프로필 · 2초</span><h2 class="cover-name" data-public-name>'],
 };
 const coverSource = MUTATION ? (() => { const [a, b] = MUTATIONS[MUTATION] || []; if (!a || !realSource.includes(a)) { console.log(JSON.stringify({ skipped: true })); process.exit(0); } return realSource.split(a).join(b); /* every occurrence */ })() : realSource;
 
@@ -201,7 +202,7 @@ const loadedFixture = (d = pairs()) => { const m = mountFixture(d); settle(m.src
 
 /* ================= pure: coverSlides / coverCandidateIds ================= */
 await check('pairing: verified current official portrait + same artist album, with provenance fields', () => {
-  assert.equal(cover.COVER_FRAME_MS, 2000);
+  assert.equal(cover.COVER_FRAME_MS, 6000);
   const d = data({ artists: [artist('a1', { photo: IMG('deezer-small'), photoLarge: IMG('deezer-large') })], releases: [release('r1', 'a1')] });
   const [s] = cover.coverSlides(d);
   assert.equal(s.key, 'artist:a1'); assert.equal(s.artistId, 'a1'); assert.equal(s.name, 'Artist a1'); assert.equal(s.photo, true);
@@ -253,10 +254,10 @@ await check('secondary concert fallback: only official/event posters of the exac
   const [both] = sl([concert('c1', { artistId: 'a1' })], [release('r1', 'a1')]); assert.equal(both.secondary.kind, 'album'); assert.equal(both.concert.id, 'c1', 'Concert still drives the belt facts');
   const [poorPoster] = sl([concert('c1', { artistId: 'a1', posterKind: 'artist' })], [release('r1', 'a1')]); assert.equal(poorPoster.secondary.kind, 'album'); assert.equal(poorPoster.concert.id, 'c1');
 });
-await check('bounds and dedup: max 12 slides, 60 candidate ids in ranking order, profile must differ from secondary', () => {
-  const many = pairs(14); assert.equal(cover.coverSlides(many).length, 12); same(cover.coverSlides(many).map(s => s.artistId), Array.from({ length: 12 }, (_, i) => 'a' + i));
+await check('bounds and dedup: max 8 slides, 16 candidate ids in ranking order, profile must differ from secondary', () => {
+  const many = pairs(14); assert.equal(cover.coverSlides(many).length, 8); same(cover.coverSlides(many).map(s => s.artistId), Array.from({ length: 8 }, (_, i) => 'a' + i));
   const huge = data({ artists: Array.from({ length: 70 }, (_, i) => artist('h' + i)), coverReleases: Array.from({ length: 70 }, (_, i) => release('hr' + i, 'h' + i)) });
-  same(cover.coverCandidateIds(huge), Array.from({ length: 60 }, (_, i) => 'h' + i)); assert.equal(cover.coverSlides(huge).length, 12);
+  same(cover.coverCandidateIds(huge), Array.from({ length: 16 }, (_, i) => 'h' + i)); assert.equal(cover.coverSlides(huge).length, 8);
   const noMedia = data({ artists: [artist('a1'), artist('a2')], releases: [release('r2', 'a2')] }); same(cover.coverCandidateIds(noMedia), ['a2']);
   same(cover.coverSlides(data({ artists: [artist('a1', { portrait: portrait('a1', { imageUrl: IMG('album-r1') }) })], releases: [release('r1', 'a1')] })), [], 'Album art reused as profile is not a pair');
   const dup = cover.coverSlides(data({ artists: [artist('a1'), artist('a1', { name: 'dup' })], releases: [release('r1', 'a1'), release('r1b', 'a1')] }));
@@ -299,13 +300,15 @@ await check('ranking: slides and candidates follow the artist ranking, not conce
     releases: [release('r1', 'a1', { releaseDate: '2026-10-20' }), release('r3', 'a3', { releaseDate: '2025-01-01' })] });
   same(cover.coverCandidateIds(d), ['a3', 'a1', 'a2', 'a4']); same(cover.coverSlides(d).map(s => s.artistId), ['a3', 'a1', 'a2', 'a4']);
 });
+await check('ranking: missing media never promotes a candidate outside the leading 16',()=>{const d=pairs(20);d.artists.forEach((a,i)=>{if(i<16)a.portrait=null});d.releases=d.releases.filter(r=>!d.artists.slice(0,16).some(a=>a.id===r.artistId));same(cover.coverCandidateIds(d),[]);same(cover.coverSlides(d),[])});
+await check('ranking labels: unknown/stored evidence is not presented as current popularity',()=>{const d=pairs(2);assert.match(cover.homeCoverHtml(d),/아티스트 둘러보기/);assert.doesNotMatch(cover.homeCoverHtml(d),/>인기 아티스트</);assert.match(cover.homeCoverHtml({...d,artistRanking:{current:true,basis:'current-charts'}}),/>인기 아티스트</);assert.match(cover.coverBelt(cover.coverSlides(d)[0],{current:false}),/현재 인기 순위로 단정하지 않습니다/)});
 await check('full cover pool: coverReleases/coverConcerts supply own media beyond the small home lists', () => {
   const d = data({ artists: Array.from({ length: 14 }, (_, i) => artist('p' + i)), releases: [release('home-only', 'p0')],
     coverReleases: Array.from({ length: 10 }, (_, i) => release('cr' + i, 'p' + (i + 1))),
     coverConcerts: [concert('cc11', { artistId: 'p11', posterKind: 'official' }), concert('cc12', { artistId: 'p12', posterKind: 'event' }), concert('cc13', { artistId: 'p13', posterKind: 'artist' })] });
   const slides = cover.coverSlides(d);
-  same(slides.map(s => s.artistId), Array.from({ length: 12 }, (_, i) => 'p' + i), 'Pool fills 12 slides; p13 has only an artist-kind poster');
-  same(slides.slice(0, 2).map(s => s.secondary.image), [IMG('album-home-only'), IMG('album-cr0')]); same(slides.slice(11).map(s => [s.secondary.kind, s.secondary.image]), [['concert', IMG('poster-cc11')]]);
+  same(slides.map(s => s.artistId), Array.from({ length: 8 }, (_, i) => 'p' + i), 'Pool fills 8 slides; p13 has only an artist-kind poster');
+  same(slides.slice(0, 2).map(s => s.secondary.image), [IMG('album-home-only'), IMG('album-cr0')]); const tail=cover.coverSlides({...d,artists:d.artists.slice(10)});assert.ok(tail.some(s=>s.artistId==='p11'&&s.secondary.kind==='concert'&&s.secondary.image===IMG('poster-cc11')),'Own concert secondary is still supplied by the full pool');
   same(cover.coverCandidateIds(d), Array.from({ length: 13 }, (_, i) => 'p' + i));
   const legacy = data({ artists: [artist('l1', { portrait: null, photoLarge: IMG('deezer-l1'), photo: IMG('deezer-l1s') })], coverArtists: [artist('l2', { portrait: portrait('l2', { method: 'deezer', imageUrl: IMG('deezer-l2') }) })], coverReleases: [release('l1r', 'l1'), release('l2r', 'l2')] });
   same(cover.coverSlides(legacy), [], 'Legacy Deezer photos never become the profile, even from the full pool'); same(cover.coverCandidateIds(legacy), ['l1', 'l2']);
@@ -353,7 +356,7 @@ await check('escaping: portrait/album/concert URLs, names and titles cannot brea
   assert.equal(v0.querySelector('.cover-name').textContent, '<img src=x onerror=alert(1)>'); assert.equal(v1.querySelector('.cover-tour').textContent, '<script>album</script> & "co"');
   for (const a of b.querySelectorAll('a[target="_blank"]')) assert.doesNotMatch(a.getAttribute('href'), /["<>\s]/, a.getAttribute('href'));
   assert.equal(b.querySelector('[data-open-concert]').getAttribute('data-open-concert'), 'id"><script>x</script>');
-  assert.ok(root.querySelectorAll('[data-cover-to]').some(t => t.textContent === '<img src=x onerror=alert(1)>'));
+  assert.ok(root.querySelectorAll('[data-cover-to]').some(t => t.querySelector('[data-public-name]')?.textContent === '<img src=x onerror=alert(1)>'));
 });
 await check('Korean/Japanese shell and empty states (pending vs not)', () => {
   const d = pairs(2); const ko = cover.homeCoverHtml(d);assert.doesNotMatch(ko,/한국에서 만나는|공연부터 팬클럽까지|공연 일정, 가입 조건|cover-intro/,'hero starts directly without removed introduction');
@@ -368,35 +371,35 @@ await check('Korean/Japanese shell and empty states (pending vs not)', () => {
   const kArtist = data({ artists: [artist('k1', { name: '아이유', nameOriginal: 'IU' })], releases: [release('rk', 'k1')] }); assert.match(cover.homeCoverHtml(kArtist), />IU</, 'Japanese uses the non-Hangul original name');
   setLocale('ko'); assert.match(cover.homeCoverHtml(kArtist), />아이유</);
 });
-await check('structure: full-bleed carousel with tab/tabpanel wiring; no legacy stage or network in module', () => {
+await check('structure: compact carousel with tab/tabpanel wiring; no legacy stage or network in module', () => {
   const root = new El(); root.innerHTML = cover.homeCoverHtml(pairs(6)); const host = root.elements[0];
   assert.equal(host.localName, 'section'); assert.ok(host.classList.contains('home-cover')); assert.equal(host.getAttribute('aria-roledescription'), 'carousel');
   const view = host.querySelector('.cover-visual'); assert.equal(view.getAttribute('role'), 'tabpanel'); assert.equal(view.getAttribute('aria-labelledby'), 'coverTab0'); assert.equal(view.getAttribute('data-cover-kind'), 'profile');
   host.querySelectorAll('[data-cover-to]').forEach((b, i) => { assert.equal(b.getAttribute('role'), 'tab'); assert.equal(b.getAttribute('id'), 'coverTab' + i); assert.equal(b.getAttribute('aria-controls'), view.getAttribute('id')); });
-  same(host.elements.map(e => e.className), ['sr-only', 'cover-visual', 'cover-navigation', 'cover-belt']);
-  assert.doesNotMatch(realSource, /h-stage|home-stage|grid-template|style="/); assert.doesNotMatch(realSource, /\bfetch\(|XMLHttpRequest|localStorage|sessionStorage|document\.cookie/);
+  same(host.elements.map(e => e.className), ['sr-only', 'cover-navigation', 'cover-visual', 'cover-belt']);
+  assert.doesNotMatch(realSource, /h-stage|home-stage|grid-template/); assert.doesNotMatch(realSource, /\bfetch\(|XMLHttpRequest|localStorage|sessionStorage|document\.cookie/);
 });
 
 /* ================= actual mount: timing and readiness ================= */
-await check('timing: nothing is armed until the visible profile image loads; then 2s profile -> own album -> next profile', () => {
+await check('timing: nothing is armed until the visible profile image loads; then 6s profile -> own album -> next profile', () => {
   const m = mountFixture(pairs());
   assert.equal(m.armed(), 0, 'No timer before the visible image is ready'); same(preloadRequests, [], 'No preloading before the visible image is ready');
   advance(10000); assert.equal(m.src(), P(0));
   settle(P(0)); assert.equal(m.armed(), 1); same(preloadRequests, [A(0)], 'Same artist album preloaded first');
   settle(A(0));
-  advance(1999); assert.equal(m.src(), P(0)); advance(1); assert.equal(m.src(), A(0)); assert.equal(m.kind(), 'album'); assert.equal(m.selected(), 0); assert.equal(m.count(), '1 / 8', 'All 8 eligible artists shown (cap is 12)'); assert.match(m.alt(), /앨범 커버/);
+  advance(cover.COVER_FRAME_MS-1); assert.equal(m.src(), P(0)); advance(1); assert.equal(m.src(), A(0)); assert.equal(m.kind(), 'album'); assert.equal(m.selected(), 0); assert.equal(m.count(), '1 / 8', 'All 8 eligible artists shown (cap is 8)'); assert.match(m.alt(), /앨범 커버/);
   assert.ok(preloadRequests.includes(P(1)), 'Next artist profile preloaded after album shows'); settle(P(1));
-  advance(1999); assert.equal(m.src(), A(0)); advance(1); assert.equal(m.src(), P(1)); assert.equal(m.kind(), 'profile'); assert.equal(m.selected(), 1); assert.equal(m.count(), '2 / 8'); assert.equal(m.visual.getAttribute('aria-labelledby'), 'coverTab1');
+  advance(cover.COVER_FRAME_MS-1); assert.equal(m.src(), A(0)); advance(1); assert.equal(m.src(), P(1)); assert.equal(m.kind(), 'profile'); assert.equal(m.selected(), 1); assert.equal(m.count(), '2 / 8'); assert.equal(m.visual.getAttribute('aria-labelledby'), 'coverTab1');
   assert.match(m.alt(), /현재 공식 프로필 사진/); assert.match(m.belt.innerHTML, /official\.example\/a1\/profile/);
   for (const t of [m.copy(), m.host.textContent]) assert.doesNotMatch(t, /2\s*초|2\s*秒|공식 프로필 ·|앨범 커버 ·/, 'No visible frame labels while rotating');
 });
 await check('readiness: pending target keeps the old image AND labels; timer suspended until load, then reset', () => {
-  const m = loadedFixture(); settle(A(0)); advance(2000); assert.equal(m.src(), A(0));
-  const shown = m.snapshot(); advance(2000); // P(1) never loaded yet
+  const m = loadedFixture(); settle(A(0)); advance(cover.COVER_FRAME_MS); assert.equal(m.src(), A(0));
+  const shown = m.snapshot(); advance(cover.COVER_FRAME_MS); // P(1) never loaded yet
   assert.equal(m.snapshot(), shown, 'Old image, alt, kind, context, name, belt, count and tab unchanged'); assert.equal(m.busy(), 'true'); assert.equal(m.armed(), 0, 'No timer while pending');
   advance(20000); assert.equal(m.snapshot(), shown);
   clock = 50000; settle(P(1)); assert.equal(m.src(), P(1)); assert.equal(m.busy(), 'false'); assert.equal(m.armed(), 1);
-  settle(A(1)); advance(1999); assert.equal(m.src(), P(1), 'Fresh 2s counted from the load, not from the old interval'); advance(1); assert.equal(m.src(), A(1));
+  settle(A(1)); advance(cover.COVER_FRAME_MS-1); assert.equal(m.src(), P(1), 'Fresh 6s counted from the load, not from the old interval'); advance(1); assert.equal(m.src(), A(1));
 });
 await check('readiness: a visible image that is not yet decoded does not arm the timer even after commit', () => {
   const m = loadedFixture(); m.tabs()[3].click(); assert.equal(m.src(), P(0), 'Click waits for preload');
@@ -408,8 +411,8 @@ await check('readiness: a late older preload never overwrites a newer click, aut
   const m = loadedFixture(); settle(P(2));
   m.tabs()[3].click(); assert.equal(m.busy(), 'true'); m.tabs()[2].click(); assert.equal(m.src(), P(2)); assert.equal(m.selected(), 2);
   settle(P(3)); assert.equal(m.src(), P(2), 'Late tab-3 load ignored'); assert.equal(m.selected(), 2);
-  settle(P(2)); settle(A(2)); advance(2000); assert.equal(m.src(), A(2)); // autoplay pending for P(3)? already loaded -> commits
-  const n = loadedFixture(); advance(2000); assert.equal(n.busy(), 'true', 'Autoplay waiting for album'); settle(P(4)); n.tabs()[4].click(); assert.equal(n.src(), P(4));
+  settle(P(2)); settle(A(2)); advance(cover.COVER_FRAME_MS); assert.equal(m.src(), A(2)); // autoplay pending for P(3)? already loaded -> commits
+  const n = loadedFixture(); advance(cover.COVER_FRAME_MS); assert.equal(n.busy(), 'true', 'Autoplay waiting for album'); settle(P(4)); n.tabs()[4].click(); assert.equal(n.src(), P(4));
   settle(A(0)); assert.equal(n.src(), P(4), 'Late autoplay album load ignored after manual click'); assert.equal(n.selected(), 4);
   const o = loadedFixture(); o.tabs()[5].click(); o.ctrl.abort(); settle(P(5)); assert.equal(o.src(), P(0), 'Late load after abort ignored'); assert.equal(o.selected(), 0);
 });
@@ -417,7 +420,7 @@ await check('readiness: target image error keeps old image visible with an hones
   const m = loadedFixture(); m.tabs()[3].click(); settle(P(3), 'error');
   assert.equal(m.src(), P(0)); assert.equal(m.busy(), 'false'); assert.equal(m.error().hidden, false); assert.match(m.error().textContent, /다음 이미지를 불러오지 못했습니다/); assert.equal(m.visual.querySelector('.cover-photo').hidden, false, 'Old image stays visible');
   m.tabs()[3].click(); assert.equal(m.busy(), 'false', 'Re-navigating to an already-failed image does not hang busy'); assert.equal(m.error().hidden, false);
-  const n = loadedFixture(); settle(A(0), 'error'); advance(2000); assert.notEqual(n.busy(), 'true', 'Autoplay to a preload that already failed is not a silent hang'); assert.equal(n.error().hidden, false); assert.equal(n.src(), P(0));
+  const n = loadedFixture(); settle(A(0), 'error'); advance(cover.COVER_FRAME_MS); assert.notEqual(n.busy(), 'true', 'Autoplay to a preload that already failed is not a silent hang'); assert.equal(n.error().hidden, false); assert.equal(n.src(), P(0));
   setLocale('ja'); const j = loadedFixture(); j.tabs()[2].click(); settle(P(2), 'error'); assert.match(j.error().textContent, /次の画像を取得できませんでした/);
 });
 await check('readiness: visible image error hides it, shows message and never arms autoplay', () => {
@@ -431,11 +434,11 @@ await check('readiness: visible image error hides it, shows message and never ar
 /* ================= actual mount: navigation ================= */
 await check('navigation: tabs, prev/next wrap and swipe always land on phase 0 (profile) of that artist', () => {
   for (let i = 0; i < 8; i++) { settle(P(i)); settle(A(i)); }
-  const m = loadedFixture(); advance(2000); assert.equal(m.kind(), 'album');
+  const m = loadedFixture(); advance(cover.COVER_FRAME_MS); assert.equal(m.kind(), 'album');
   m.q('[data-cover-go="1"]').click(); assert.equal(m.src(), P(1)); assert.equal(m.kind(), 'profile'); assert.equal(m.selected(), 1);
-  advance(2000); assert.equal(m.src(), A(1)); m.tabs()[1].click(); assert.equal(m.src(), P(1), 'Clicking the current tab during album returns to its profile');
+  advance(cover.COVER_FRAME_MS); assert.equal(m.src(), A(1)); m.tabs()[1].click(); assert.equal(m.src(), P(1), 'Clicking the current tab during album returns to its profile');
   m.q('[data-cover-go="-1"]').click(); m.q('[data-cover-go="-1"]').click(); assert.equal(m.selected(), 7, 'Prev wraps'); m.q('[data-cover-go="1"]').click(); assert.equal(m.selected(), 0, 'Next wraps');
-  advance(2000); assert.equal(m.kind(), 'album');
+  advance(cover.COVER_FRAME_MS); assert.equal(m.kind(), 'album');
   pointer(m.visual, 'pointerdown', { pointerType: 'touch', clientX: 300, clientY: 100 }); pointer(m.visual, 'pointerup', { clientX: 200, clientY: 110 }); assert.equal(m.src(), P(1), 'Left swipe -> next artist profile');
   pointer(m.visual, 'pointerdown', { pointerType: 'touch', clientX: 100, clientY: 100 }); pointer(m.visual, 'pointerup', { clientX: 130, clientY: 300 }); assert.equal(m.selected(), 1, 'Vertical gesture ignored');
   pointer(m.visual, 'pointerdown', { pointerType: 'touch', clientX: 100, clientY: 100 }); pointer(m.visual, 'pointercancel', {}); pointer(m.visual, 'pointerup', { clientX: 400, clientY: 100 }); assert.equal(m.selected(), 1);
@@ -443,17 +446,17 @@ await check('navigation: tabs, prev/next wrap and swipe always land on phase 0 (
 });
 await check('navigation: keyboard Arrow/Home/End -> profile of target and focus; inputs ignored; timer reset', () => {
   for (let i = 0; i < 8; i++) { settle(P(i)); settle(A(i)); }
-  const m = loadedFixture(); advance(2000); assert.equal(m.kind(), 'album');
+  const m = loadedFixture(); advance(cover.COVER_FRAME_MS); assert.equal(m.kind(), 'album');
   let ev = key(m.host, 'ArrowRight', m.tabs()[0]); assert.ok(ev.defaultPrevented); assert.equal(m.src(), P(1)); assert.equal(fakeDocument.activeElement, m.tabs()[1]);
   key(m.host, 'End', m.tabs()[1]); assert.equal(m.selected(), 7); assert.equal(m.kind(), 'profile'); key(m.host, 'ArrowRight'); assert.equal(m.selected(), 0); key(m.host, 'ArrowLeft'); assert.equal(m.selected(), 7); key(m.host, 'Home'); assert.equal(m.selected(), 0);
   ev = key(m.host, 'Enter'); assert.ok(!ev.defaultPrevented); ev = key(m.host, 'ArrowRight', new El('input')); assert.ok(!ev.defaultPrevented); assert.equal(m.selected(), 0);
   fakeDocument.activeElement = null;
-  advance(1500); m.q('[data-cover-go="1"]').click(); advance(1999); assert.equal(m.src(), P(1), 'Manual navigation restarts the 2s phase'); advance(1); assert.equal(m.src(), A(1));
+  advance(1500); m.q('[data-cover-go="1"]').click(); advance(cover.COVER_FRAME_MS-1); assert.equal(m.src(), P(1), 'Manual navigation restarts the 6s phase'); advance(1); assert.equal(m.src(), A(1));
 });
 await check('single artist still alternates its two images; motion control enabled', () => {
   const m = mountFixture(data({ artists: [artist('solo')], releases: [release('rs', 'solo')] })); settle(IMG('profile-solo')); settle(IMG('album-rs'));
   assert.equal(m.motion.disabled, false); assert.equal(m.armed(), 1);
-  advance(2000); assert.equal(m.src(), IMG('album-rs')); advance(2000); assert.equal(m.src(), IMG('profile-solo')); advance(2000); assert.equal(m.src(), IMG('album-rs')); assert.equal(m.count(), '1 / 1');
+  advance(cover.COVER_FRAME_MS); assert.equal(m.src(), IMG('album-rs')); advance(cover.COVER_FRAME_MS); assert.equal(m.src(), IMG('profile-solo')); advance(cover.COVER_FRAME_MS); assert.equal(m.src(), IMG('album-rs')); assert.equal(m.count(), '1 / 1');
   m.q('[data-cover-go="1"]').click(); assert.equal(m.src(), IMG('profile-solo'), 'Next on a single artist returns to its profile');
 });
 
@@ -461,31 +464,31 @@ await check('single artist still alternates its two images; motion control enabl
 await check('holds: hover, offscreen, hidden document and focus inside block autoplay; release resumes', () => {
   for (let i = 0; i < 8; i++) { settle(P(i)); settle(A(i)); }
   const m = loadedFixture();
-  m.host.dispatchEvent(new Event('pointerenter')); advance(6000); assert.equal(m.src(), P(0), 'Hover holds');
-  m.visual.style.setProperty('--px', '4px'); m.host.dispatchEvent(new Event('pointerleave')); assert.equal(m.visual.style.getPropertyValue('--px'), '0px'); advance(2000); assert.equal(m.src(), A(0));
-  m.io.emit(false); advance(6000); assert.equal(m.src(), A(0), 'Offscreen holds'); m.io.emit(true); advance(2000); assert.equal(m.src(), P(1));
-  fakeDocument.hidden = true; advance(6000); assert.equal(m.src(), P(1), 'Hidden document holds'); fakeDocument.hidden = false; advance(2000); assert.equal(m.src(), A(1));
-  m.tabs()[0].focus(); advance(6000); assert.equal(m.src(), A(1), 'Focus inside holds'); fakeDocument.activeElement = new El('button'); advance(2000); assert.equal(m.src(), P(2));
+  m.host.dispatchEvent(new Event('pointerenter')); advance(cover.COVER_FRAME_MS*3); assert.equal(m.src(), P(0), 'Hover holds');
+  m.host.dispatchEvent(new Event('pointerleave')); assert.equal(m.visual.style.getPropertyValue('--px'), ''); advance(cover.COVER_FRAME_MS); assert.equal(m.src(), A(0));
+  m.io.emit(false); advance(cover.COVER_FRAME_MS*3); assert.equal(m.src(), A(0), 'Offscreen holds'); m.io.emit(true); advance(cover.COVER_FRAME_MS); assert.equal(m.src(), P(1));
+  fakeDocument.hidden = true; advance(cover.COVER_FRAME_MS*3); assert.equal(m.src(), P(1), 'Hidden document holds'); fakeDocument.hidden = false; advance(cover.COVER_FRAME_MS); assert.equal(m.src(), A(1));
+  m.tabs()[0].focus(); advance(cover.COVER_FRAME_MS*3); assert.equal(m.src(), A(1), 'Focus inside holds'); fakeDocument.activeElement = new El('button'); advance(cover.COVER_FRAME_MS); assert.equal(m.src(), P(2));
   assert.ok(m.io.targets.includes(m.host));
 });
 await check('holds: conditions that start while the automatic target is loading defer the commit', () => {
   const cases = { hover: m => m.host.dispatchEvent(new Event('pointerenter')), offscreen: m => m.io.emit(false), hidden: () => { fakeDocument.hidden = true; }, focus: m => m.tabs()[0].focus() };
   for (const [name, block] of Object.entries(cases)) {
-    imageState.delete(A(0)); const m = loadedFixture(); advance(2000); assert.equal(m.busy(), 'true', name); block(m); settle(A(0));
+    imageState.delete(A(0)); const m = loadedFixture(); advance(cover.COVER_FRAME_MS); assert.equal(m.busy(), 'true', name); block(m); settle(A(0));
     assert.equal(m.src(), P(0), `${name}: late automatic load does not advance while held`); assert.notEqual(m.busy(), 'true', name);
     m.host.dispatchEvent(new Event('pointerleave')); m.io.emit(true); fakeDocument.hidden = false; fakeDocument.activeElement = null;
-    advance(2000); assert.equal(m.src(), A(0), `${name}: resumes after release`); m.ctrl.abort();
+    advance(cover.COVER_FRAME_MS); assert.equal(m.src(), A(0), `${name}: resumes after release`); m.ctrl.abort();
   }
 });
 await check('holds: pause stops autoplay (and a pending automatic step) with honest control state; resume re-arms', () => {
   const m = loadedFixture();
   assert.equal(m.motion.getAttribute('aria-pressed'), 'false'); assert.equal(m.motion.getAttribute('aria-label'), '자동 넘김 정지');
-  advance(2000); assert.equal(m.busy(), 'true'); m.motion.click();
+  advance(cover.COVER_FRAME_MS); assert.equal(m.busy(), 'true'); m.motion.click();
   assert.equal(m.armed(), 0); assert.equal(m.busy(), 'false'); assert.equal(m.motion.getAttribute('aria-pressed'), 'true'); assert.equal(m.motion.getAttribute('aria-label'), '자동 넘김 재개'); assert.match(m.motion.innerHTML, /i-play/);
   settle(A(0)); assert.equal(m.src(), P(0), 'Late automatic load after pause does not advance');
   advance(10000); assert.equal(m.src(), P(0));
   settle(P(1)); m.tabs()[1].click(); assert.equal(m.src(), P(1), 'Manual navigation works while paused'); advance(10000); assert.equal(m.src(), P(1), 'and does not resume autoplay');
-  m.motion.click(); assert.equal(m.armed(), 1); assert.match(m.motion.innerHTML, /i-pause/); settle(A(1)); advance(2000); assert.equal(m.src(), A(1));
+  m.motion.click(); assert.equal(m.armed(), 1); assert.match(m.motion.innerHTML, /i-pause/); settle(A(1)); advance(cover.COVER_FRAME_MS); assert.equal(m.src(), A(1));
   setLocale('ja'); const j = loadedFixture(); j.motion.click(); assert.equal(j.motion.getAttribute('aria-label'), '自動再生を再開');
 });
 await check('holds: pause or reduced-motion change does not cancel a pending MANUAL navigation', () => {
@@ -500,22 +503,18 @@ await check('holds: prefers-reduced-motion disables autoplay/parallax/control an
   advance(10000); assert.equal(m.src(), P(0)); pointer(m.visual, 'pointermove', { pointerType: 'mouse', clientX: 900, clientY: 400 }); assert.equal(frames.size, 0);
   settle(P(2)); m.tabs()[2].click(); assert.equal(m.src(), P(2), 'Manual navigation still works'); assert.equal(m.armed(), 0);
   m.mq.matches = false; m.mq.dispatchEvent(new Event('change')); assert.equal(m.armed(), 1); assert.equal(m.motion.disabled, false);
-  advance(2000); assert.equal(m.busy(), 'true'); m.mq.matches = true; m.mq.dispatchEvent(new Event('change')); assert.equal(m.armed(), 0); settle(A(2)); assert.equal(m.src(), P(2), 'Pending automatic step cancelled by reduced motion');
+  advance(cover.COVER_FRAME_MS); assert.equal(m.busy(), 'true'); m.mq.matches = true; m.mq.dispatchEvent(new Event('change')); assert.equal(m.armed(), 0); settle(A(2)); assert.equal(m.src(), P(2), 'Pending automatic step cancelled by reduced motion');
   reduceMotion = true; const single = mountFixture(data({ artists: [artist('solo')], releases: [release('rs', 'solo')] })); settle(IMG('profile-solo')); assert.equal(single.motion.disabled, true); assert.equal(single.armed(), 0);
 });
 await check('restart suppressed while pending: pause/resume during a pending step does not arm a competing timer', () => {
   const m = loadedFixture(); m.tabs()[3].click(); assert.equal(m.busy(), 'true');
   m.mq.matches = false; m.mq.dispatchEvent(new Event('change')); assert.equal(m.armed(), 0, 'Media change while pending does not arm');
-  settle(A(0)); advance(4000); assert.equal(m.src(), P(0)); settle(P(3)); assert.equal(m.src(), P(3), 'The pending manual target still wins');
+  settle(A(0)); advance(cover.COVER_FRAME_MS*2); assert.equal(m.src(), P(0)); settle(P(3)); assert.equal(m.src(), P(3), 'The pending manual target still wins');
 });
 
 /* ================= actual mount: parallax and lifecycle ================= */
-await check('parallax: mouse only, one rAF at a time, cancelled on abort', () => {
-  const m = loadedFixture();
-  pointer(m.visual, 'pointermove', { pointerType: 'touch', clientX: 1000, clientY: 500 }); assert.equal(frames.size, 0);
-  pointer(m.visual, 'pointermove', { pointerType: 'mouse', clientX: 1000, clientY: 500 }); pointer(m.visual, 'pointermove', { pointerType: 'mouse', clientX: 0, clientY: 0 }); assert.equal(frames.size, 1);
-  const [[fid, fn]] = [...frames]; frames.delete(fid); fn(); assert.equal(m.visual.style.getPropertyValue('--px'), '7px'); assert.equal(m.visual.style.getPropertyValue('--py'), '5px');
-  pointer(m.visual, 'pointermove', { pointerType: 'mouse', clientX: 500, clientY: 250 }); const pending = [...frames.keys()].at(-1); m.ctrl.abort(); assert.ok(globals.cancelledFrames.includes(pending));
+await check('calm pointer behavior: touch and mouse never tilt, schedule rAF or write parallax styles', () => {
+  const m=loadedFixture();for(const type of ['touch','mouse'])for(const x of [0,500,1000])pointer(m.visual,'pointermove',{pointerType:type,clientX:x,clientY:300});assert.equal(frames.size,0);assert.equal(m.visual.style.getPropertyValue('--px'),'');assert.equal(m.visual.style.getPropertyValue('--py'),'');m.ctrl.abort();assert.equal(frames.size,0);
 });
 await check('lifecycle: abort clears timer, observer, preload sources and every listener', () => {
   const m = loadedFixture(); settle(A(0)); const preloaders = fakeImages.filter(i => i._src === A(0));
@@ -531,7 +530,7 @@ await check('lifecycle: pre-aborted signal, empty data and disconnected host are
   const before = [intervals.size, observers.length, fakeImages.length];
   cover.mountHomeCover(root, pairs(), ctrl.signal); settle(P(0)); assert.deepEqual([intervals.size, observers.length, fakeImages.length], before);
   const empty = new El(); empty.innerHTML = cover.homeCoverHtml(data()); cover.mountHomeCover(empty, data(), new AbortController().signal); assert.equal(intervals.size, 0);
-  const m = loadedFixture(); settle(A(0)); m.root.connectedRoot = false; advance(4000); assert.equal(m.src(), P(0), 'Detached cover does not advance'); settle(P(2)); m.tabs()[2].click(); assert.equal(m.src(), P(0));
+  const m = loadedFixture(); settle(A(0)); m.root.connectedRoot = false; advance(cover.COVER_FRAME_MS*2); assert.equal(m.src(), P(0), 'Detached cover does not advance'); settle(P(2)); m.tabs()[2].click(); assert.equal(m.src(), P(0));
 });
 
 /* ================= CSS scoped to the new hero ================= */
@@ -540,52 +539,18 @@ const v2Css = postcss.parse(read('../frontend/src/app/v2.css'));
 const rulesOf = (css, test) => { const out = []; css.walkRules(r => { if (r.parent?.type === 'atrule' && /keyframes/.test(r.parent.name)) return; if (test(r.selector)) out.push(r); }); return out; };
 const decl = (rules, prop) => rules.flatMap(r => r.nodes.filter(n => n.type === 'decl' && n.prop === prop).map(n => ({ sel: r.selector, value: n.value, media: r.parent?.type === 'atrule' ? r.parent.params : '' })));
 const isCover = s => s.split(',').some(part => /(?:^|[ >])\.?(?:home-cover|cover-intro|cover-visual|cover-belt|cover-navigation)$/.test(part.trim()));
-await check('css: no .h-stage parent styling and no rounded/pale panel around the hero', () => {
-  for (const css of [homeCss, v2Css]) assert.deepEqual(rulesOf(css, s => /\.h-stage\b/.test(s) && /home|cover/.test(s)).map(r => r.selector), []);
-  assert.deepEqual(rulesOf(homeCss, s => /\.h-stage\b/.test(s)).map(r => r.selector), [], 'home-v2.css does not restyle the legacy stage');
-  const cover = rulesOf(homeCss, isCover);
-  for (const d of decl(cover, 'border-radius')) assert.match(d.value, /^0(px)?$/, `${d.sel} border-radius ${d.value}`);
-  // Any rule whose subject is the hero host itself (e.g. ".home-cover" or ".page.is-home > section.home-cover").
-  const host = rulesOf(homeCss, s => s.split(',').some(x => /(^|[\s>])([a-z]+)?\.home-cover$/.test(x.trim())));
-  assert.ok(host.length, 'Hero host rule exists');
-  for (const p of ['background', 'background-color', 'box-shadow', 'border', 'border-radius']) for (const d of decl(host, p)) assert.match(d.value, /^(0|none|transparent)$/, `${d.sel} ${p}:${d.value} paints a panel around the hero`);
-  assert.ok(decl(host, 'width').some(d => d.value === '100%'));
-  for (const d of decl(host, 'max-width')) assert.equal(d.value, 'none', d.sel);
-  for (const p of ['margin', 'margin-inline', 'padding', 'padding-inline']) for (const d of decl(host, p)) assert.match(d.value, /^0(px)?$/, `${d.sel} ${p}:${d.value} insets the hero`);
-  const page = rulesOf(homeCss, s => s.trim() === '.page.is-home'); assert.ok(decl(page, 'max-width').some(d => d.value === 'none')); assert.ok(decl(page, 'padding').some(d => /^0 0 /.test(d.value)), 'Page has no side padding so the photo is full-bleed');
+await check('css: readable centred page and a transparent single-column hero host',()=>{
+ const at=x=>rulesOf(homeCss,s=>s.trim()===x),page=at('.page.is-home');assert.ok(decl(page,'max-width').some(d=>d.value==='1280px'));assert.ok(decl(page,'padding').some(d=>d.value==='24px 32px 96px'));const host=at('.page.is-home>section.home-cover');assert.ok(decl(host,'width').some(d=>d.value==='100%'));assert.ok(decl(host,'background').some(d=>d.value==='transparent'));assert.ok(decl(at('.cover-visual'),'display').some(d=>d.value==='block'));assert.ok(decl(at('.cover-visual'),'height').some(d=>d.value==='auto'));
 });
-await check('css: no fixed two-column HERO grid (home body rows such as the requested .h-live-row are out of scope)', () => {
-  for (const css of [homeCss, v2Css]) {
-    const scoped = rulesOf(css, s => /home-cover|\.cover-/.test(s) || /^\s*\.page\.is-home\s*$/.test(s));
-    for (const d of [...decl(scoped, 'grid-template-columns'), ...decl(scoped, 'grid-template')]) assert.doesNotMatch(d.value, /^\s*(\S+\s+\S+|repeat\(\s*2\s*,)/, `${d.sel} ${d.value}`);
-    for (const d of decl(scoped, 'columns').concat(decl(scoped, 'column-count'))) assert.fail(`${d.sel} uses multi-column ${d.value}`);
-  }
-  // Layout containers only; display:grid for centring an icon inside a button is not page layout.
-  const containers = rulesOf(homeCss, s => s.split(',').some(x => /(\.home-cover|\.cover-(visual|belt|navigation|intro|copy|event|actions))$/.test(x.trim()) || /^\.page\.is-home$/.test(x.trim())));
-  for (const d of decl(containers, 'display')) if(d.value==='grid'){assert.equal(d.sel,'.home-cover','Only the single-column photo/navigation overlap may use grid');const tracks=decl(rulesOf(homeCss,s=>s.trim()==='.home-cover'),'grid-template-columns');assert.ok(tracks.length);for(const track of tracks)assert.equal(track.value,'minmax(0,1fr)','No two-column hero');}
+await check('css: metadata outside photography, moderate type, dark lilac community action',()=>{
+ const at=x=>rulesOf(homeCss,s=>s.trim()===x);assert.ok(decl(at('.cover-copy'),'position').some(d=>d.value==='static'));assert.ok(decl(at('.cover-name'),'font-size').some(d=>/clamp\(25px,2.6vw,36px\)/.test(d.value)));assert.ok(decl(at('.cover-tour'),'font-size').some(d=>d.value==='14px'));assert.ok(decl(at('.cover-community'),'background').some(d=>d.value==='#49345f'));assert.ok(decl(at('.cover-community'),'min-height').some(d=>d.value==='44px'));assert.ok(decl(at('.cover-name'),'overflow-wrap').some(d=>d.value==='anywhere'));
 });
-await check('css: user-requested .h-live-row is two explicit columns on desktop and one column at <=960px; hero stays full-bleed', () => {
-  const row = rulesOf(homeCss, s => /\.h-live-row$/.test(s.trim()) || s.split(',').some(x => /\.h-live-row$/.test(x.trim())));
-  const desk = decl(row, 'grid-template-columns').filter(d => !d.media), mob = decl(row, 'grid-template-columns').filter(d => /max-width:\s*960px/.test(d.media));
-  assert.equal(desk.length, 1, 'One desktop column definition'); const tracks = desk[0].value.match(/minmax\([^)]*\)|[^\s]+/g); assert.equal(tracks.length, 2, `two explicit tracks: ${desk[0].value}`); assert.ok(tracks.every(t => /^minmax\(0,/.test(t)), 'Tracks can shrink (minmax(0,...))');
-  assert.ok(decl(row, 'display').some(d => d.value === 'grid' && !d.media)); assert.equal(mob.length, 1, 'Mobile override at 960px'); assert.match(mob[0].value, /^(minmax\(0,\s*1fr\)|1fr)$/, mob[0].value);
-  assert.ok(decl(rulesOf(homeCss, s => /\.h-live-row\s*>\s*\.sec$/.test(s.trim())), 'min-width').some(d => d.value === '0'), 'Columns cannot overflow');
-  for (const css of [homeCss, v2Css]) for (const r of rulesOf(css, s => s.split(',').some(part => { const leaf=part.trim().split(/\s*[>+~]\s*|\s+/).at(-1); return /[#.](?:secTickets|secChart|h-live-row)(?=[:.#\[]|$)/.test(leaf) || /\.h-live-row\s*>\s*[^ >+~]+$/.test(part.trim()); }))) for (const p of ['order', 'grid-column', 'grid-area', 'direction', 'grid-auto-flow']) assert.equal(r.nodes.some(n => n.prop === p), false, `${r.selector} sets ${p}; tickets must stay left, chart right`);
-  for (const r of row) assert.doesNotMatch(r.selector, /home-cover|cover-/, 'Live row rules never target the hero');
+await check('css: whole photo preserved, no pointer transforms, opacity-only transition and reduced-motion support',()=>{
+ const at=x=>rulesOf(homeCss,s=>s.trim()===x),photo=at('.cover-photo');for(const[prop,val]of [['object-fit','contain'],['width','100%'],['height','100%'],['transform','none']])assert.ok(decl(photo,prop).some(d=>d.value===val),prop);assert.ok(decl(at('.cover-image-frame'),'height').some(d=>/clamp/.test(d.value)));const reduced=[];homeCss.walkAtRules('media',a=>{if(/prefers-reduced-motion/.test(a.params))a.walkRules(r=>reduced.push(r))});assert.ok(reduced.some(r=>/cover-photo/.test(r.selector)&&r.nodes.some(n=>n.prop==='animation'&&n.value==='none')));assert.doesNotMatch(read('../frontend/src/app/pages/home-cover.ts'),/mountHeroScene|addEventListener\('pointermove'/);
 });
-await check('css: fluid photography and fluid type for the new hero', () => {
-  const at = s => rulesOf(homeCss, x => x.trim() === s);
-  const vis = decl(at('.cover-visual'), 'height'); assert.equal(vis.length >= 2, true, 'Desktop + mobile heights'); for (const d of vis) assert.match(d.value, /calc\(100svh - var\(--hdr-total/, `${d.media} ${d.value}`);
-  assert.equal(decl(at('.cover-visual'), 'width').length, 0, 'Visual is never a fixed-width box');
-  const photo = at('.cover-photo'); assert.ok(decl(photo, 'object-fit').some(d => d.value === 'cover')); assert.ok(decl(photo, 'width').some(d => d.value === '100%')); assert.ok(decl(photo, 'height').some(d => d.value === '100%'));
-  assert.ok(decl(at('.cover-photo.is-poster'), 'object-fit').some(d => d.value === 'contain'), 'Poster fallback is not cropped as if it were a photo');
-  for (const s of ['.cover-name', '.cover-tour', '.cover-event-date', '.cover-tabs button']) { const fs = decl(at(s), 'font-size').filter(d => !d.media); assert.ok(fs.length, s); for (const d of fs) assert.match(d.value, /clamp\([^)]*vw/, `${s} ${d.value}`); }
-  for (const d of decl(at('.cover-name'), 'font-size')) assert.match(d.value, /clamp\(/, `.cover-name ${d.media} ${d.value}`);
-  assert.ok(decl(at('.cover-name'), 'overflow-wrap').some(d => d.value === 'anywhere'), 'Long CJK/Latin names wrap');
-  const reduced = []; homeCss.walkAtRules('media', a => { if (/prefers-reduced-motion/.test(a.params)) a.walkRules(r => reduced.push(r)); });
-  assert.ok(reduced.some(r => /\.cover-photo/.test(r.selector) && r.nodes.some(n => n.prop === 'animation' && n.value === 'none')), 'Reduced motion stops cover animation');
+await check('css: compact labelled photo tabs and a native mobile artist selector',()=>{
+ const at=x=>rulesOf(homeCss,s=>s.trim()===x);assert.ok(decl(at('.cover-tabs'),'display').some(d=>d.value==='flex'));assert.ok(decl(at('.cover-tabs'),'flex-wrap').some(d=>d.value==='wrap'));assert.ok(decl(at('.cover-tabs button'),'min-height').some(d=>d.value==='44px'));assert.ok(decl(at('.cover-tabs'),'display').some(d=>/max-width:760px/.test(d.media)&&d.value==='none'));assert.ok(decl(at('.cover-mobile-select'),'display').some(d=>/max-width:760px/.test(d.media)&&d.value==='block'));assert.match(cover.homeCoverHtml(pairs()),/<select data-cover-select/);assert.equal((cover.homeCoverHtml(pairs()).match(/class="media cover-tab-photo"/g)||[]).length,1,'Only the selected profile thumbnail loads; never eight full-resolution photos at startup');
 });
-
 
 /* ---------- report + negative controls ---------- */
 const total = passed + failures.length;
@@ -605,4 +570,4 @@ for (const c of controls.missed) console.error(`  MISSED  ${c}`);
 for (const c of controls.skipped) console.error(`  SKIPPED ${c} (anchor missing: update the mutation table)`);
 for (const c of controls.invalid) console.error(`  INVALID ${c}`);
 if (failures.length || controls.missed.length || controls.invalid.length || controls.skipped.length) { console.error(`\n${failures.length}/${total} home-cover checks failed (${passed} passed); ${controls.missed.length} mutation(s) missed, ${controls.invalid.length} invalid`); process.exit(1); }
-console.log(`PASS home cover (${total} checks): verified official portrait gate (status/method/identity/24h), own album/official-event secondary, edition origin guard, artist ranking, full cover pool, no borrowed names or legacy photos, cross-artist dedup, 12-slide/60-candidate bounds, ko/ja with no visible 2s frame labels, escaping, 2s profile->secondary->next timing armed only on visible load, pending keeps old image+labels, stale/abort fencing, failed-image honesty, holds (pause/hover/offscreen/hidden/focus/reduced motion), keyboard/swipe phase-0 reset, single-artist rotation, scoped CSS`);
+console.log(`PASS home cover (${total} checks): verified official portrait gate (status/method/identity/24h), own album/official-event secondary, edition origin guard, artist ranking, full cover pool, no borrowed names or legacy photos, cross-artist dedup, 8-slide/16-candidate bounds, ko/ja with no visible 2s frame labels, escaping, 6s profile->secondary->next timing armed only on visible load, pending keeps old image+labels, stale/abort fencing, failed-image honesty, holds (pause/hover/offscreen/hidden/focus/reduced motion), keyboard/swipe phase-0 reset, single-artist rotation, scoped CSS`);
