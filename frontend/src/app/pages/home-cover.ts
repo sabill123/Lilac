@@ -51,8 +51,8 @@ export function coverVisual(s: CoverSlide, phase:0|1=0): string {
   const media=phase?s.secondary:null;
   const title=media?.title||c?.title||'';
   const tour=media?.kind==='album'?title:title === s.name ? '' : title.startsWith(s.name+' ') ? title.slice(s.name.length).trim() : title;
-  return `<div class="cover-image-frame"><img class="cover-photo${phase?' is-poster':''}" src="${esc(media?.image||s.image)}" alt="${esc(s.name)} · ${esc(media?L(media.kind==='album'?'앨범 커버':'공연 이미지',media.kind==='album'?'アルバムカバー':'公演画像'):L('현재 공식 프로필 사진','現在の公式プロフィール写真'))}" decoding="async" fetchpriority="high" referrerpolicy="no-referrer">
-    </div><div class="cover-copy">
+  return `<img class="cover-photo${phase?' is-poster':''}" src="${esc(media?.image||s.image)}" alt="${esc(s.name)} · ${esc(media?L(media.kind==='album'?'앨범 커버':'공연 이미지',media.kind==='album'?'アルバムカバー':'公演画像'):L('현재 공식 프로필 사진','現在の公式プロフィール写真'))}" decoding="async" fetchpriority="high" referrerpolicy="no-referrer">
+    <div class="cover-shade" aria-hidden="true"></div><div class="cover-copy">
       ${c?`<div class="cover-context"><span>${esc(c.country==='JP'?L('일본 현지','日本公演'):L('한국 공연','韓国公演'))}${status?' · '+esc(status):''}</span></div>`:''}
       <h2 class="cover-name" data-public-name>${esc(s.name)}</h2>${tour?`<p class="cover-tour" data-content-original-work translate="no">${esc(tour)}</p>`:''}
       <a class="cover-community" href="#/community/${encodeURIComponent(s.artistId)}">${L('아티스트 커뮤니티','アーティスト・コミュニティ')}${icon('i-chev-r')}</a>
@@ -74,10 +74,10 @@ export function homeCoverHtml(d: CoverData): string {
   if(!slides.length) return `<header class="cover-empty">${coverPageHeading()}<div class="cover-empty-state" role="status"><p>${d.portraitsPending?L('공식 프로필과 같은 아티스트의 앨범·공연 이미지를 확인하고 있어요.','公式プロフィールと同じアーティストのアルバム・公演画像を確認しています。'):L('현재 공식 프로필과 앨범·공연 이미지를 함께 확인한 아티스트를 준비하고 있어요.','現在の公式プロフィールとアルバム・公演画像を確認できたアーティストを準備しています。')}</p><a href="#/artists">${L('아티스트 목록 보기','アーティスト一覧を見る')}${icon('i-chev-r')}</a></div></header>`;
   return `<section class="home-cover" aria-roledescription="carousel" aria-label="${L('아티스트 스포트라이트','アーティスト・スポットライト')}">
     ${coverPageHeading()}
-    <div class="cover-navigation"><div class="cover-nav-head"><h2>${d.artistRanking?.current?L('인기 아티스트','人気アーティスト'):L('아티스트 둘러보기','アーティストを探す')}</h2><div class="cover-arrows"><span class="cover-count" aria-hidden="true">1 / ${slides.length}</span><button type="button" data-cover-go="-1" aria-label="${L('이전 아티스트','前のアーティスト')}">${icon('i-chev-l')}</button><button type="button" data-cover-go="1" aria-label="${L('다음 아티스트','次のアーティスト')}">${icon('i-chev-r')}</button><button type="button" data-cover-motion aria-pressed="false" aria-label="${L('자동 넘김 정지','自動再生を停止')}">${icon('i-pause')}</button></div></div>
-    <div class="cover-tabs" role="tablist" aria-label="${L('아티스트 선택','アーティストを選択')}">${slides.map((s,i)=>`<button type="button" role="tab" id="coverTab${i}" aria-controls="coverView" aria-label="${esc(s.name)}" data-cover-to="${i}" aria-selected="${i===0}" tabindex="${i===0?0:-1}" title="${esc(s.name)}"><span class="cover-tab-avatar" aria-hidden="true">${i===0?img(s.image,'','cover-tab-photo',{ratio:'1/1',initial:s.name}):''}</span><span data-public-name>${esc(s.name)}</span></button>`).join('')}</div>
-    <label class="cover-mobile-select"><span>${L('아티스트 선택','アーティストを選択')}</span><select data-cover-select data-content-original>${slides.map((s,i)=>`<option value="${i}">${esc(s.name)}</option>`).join('')}</select></label></div>
     <div class="cover-visual" data-cover-kind="profile" id="coverView" role="tabpanel" aria-labelledby="coverTab0">${coverVisual(slides[0])}</div>
+    <div class="cover-navigation">
+    <div class="cover-tabs" role="tablist" aria-label="${L('아티스트 선택','アーティストを選択')}">${slides.map((s,i)=>`<button type="button" role="tab" id="coverTab${i}" aria-controls="coverView" aria-label="${esc(s.name)}" data-cover-to="${i}" aria-selected="${i===0}" tabindex="${i===0?0:-1}" title="${esc(s.name)}"><span class="cover-tab-avatar" aria-hidden="true">${i===0?img(s.image,'','cover-tab-photo',{ratio:'1/1',initial:s.name}):''}</span><span data-public-name>${esc(s.name)}</span></button>`).join('')}</div>
+    <label class="cover-mobile-select"><span>${L('아티스트 선택','アーティストを選択')}</span><select data-cover-select data-content-original>${slides.map((s,i)=>`<option value="${i}">${esc(s.name)}</option>`).join('')}</select></label><div class="cover-arrows"><span class="cover-count" aria-hidden="true">1 / ${slides.length}</span><button type="button" data-cover-go="-1" aria-label="${L('이전 아티스트','前のアーティスト')}">${icon('i-chev-l')}</button><button type="button" data-cover-go="1" aria-label="${L('다음 아티스트','次のアーティスト')}">${icon('i-chev-r')}</button><button type="button" data-cover-motion aria-pressed="false" aria-label="${L('자동 넘김 정지','自動再生を停止')}">${icon('i-pause')}</button></div></div>
     <div class="cover-belt">${coverBelt(slides[0],d.artistRanking)}</div>
   </section>`;
 

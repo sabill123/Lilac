@@ -117,7 +117,6 @@ function sectionsHtml(d: HomeData) {
   const ch = d.chart.find(c=>c.country==='jp') || d.chart[0];
   const opens = plannedTickets([...d.fanclub, ...d.tickets]);
   return `
-    ${supportNavHtml()}
     <section class="sec h-ticket-priority" id="secTickets">${head(L('다가오는 예매','これからのチケット受付'),'#/concerts/tickets',L('전체 일정','すべての予定'))}
       <div class="home-ticket-meta"><div class="home-ticket-clock"></div><details class="home-ticket-help"><summary>${L('일정 안내','予定について')}</summary><p class="home-ticket-method">${L('Lilac 서버 KST 기준. 남은 시간은 접수 일정이며, 매진·실제 접수 여부는 예매처에서 확인하세요.','LilacサーバーKST基準。残り時間は受付予定です。完売・実際の受付状況は販売サイトでご確認ください。')}</p></details></div>
       <div class="home-ticket-board">${homeTicketHtml(opens,now)}</div><p class="home-ticket-refresh" role="status"></p>
@@ -125,17 +124,18 @@ function sectionsHtml(d: HomeData) {
     <section class="sec" id="secVisiting">${head(t(`home.visiting.${ed}`), '#/concerts/visiting')}
       ${visList.length ? `<ul class="v2-grid h-posters" style="--min:clamp(148px,13vw,210px)">${visList.slice(0, 4).map(c => `<li>${posterCard(c)}</li>`).join('')}</ul>` : emptyState(d.classifying ? t('c.classifying', { n: d.classifying }) : t('empty.generic'))}
     </section>
+    ${festivals.length ? `<section class="sec" id="secFest">${head(L('한국·일본 음악 페스티벌', '韓国・日本の音楽フェス'), '#/concerts/festivals')}<ul class="v2-rail" style="--col:clamp(150px,19vw,240px)">${festivals.slice(0, 8).map(c => `<li>${festCard(c)}</li>`).join('')}</ul></section>` : ''}
+    ${abroad.length ? `<section class="sec" id="secAbroad">${head(t(`home.abroad.${ed}`), '#/concerts/abroad')}<ul class="v2-rail" style="--col:clamp(150px,19vw,240px)">${abroad.slice(0, 8).map(c => `<li>${posterCard(c)}</li>`).join('')}</ul></section>` : ''}
+    <div class="h-discovery-row">
+      <section class="sec" id="secNews">${head(t('home.news'),'#/news')}${homeNewsHtml()}</section>
+      <aside class="sec h-chart" id="secChart" aria-label="${ch?.country==='kr'?L('한국 차트 TOP 10','韓国チャート TOP 10'):L('일본 차트 TOP 10','日本チャート TOP 10')}">${head(ch?.country==='kr'?L('한국 차트 TOP 10','韓国チャート TOP 10'):L('일본 차트 TOP 10','日本チャート TOP 10'),'#/chart/'+(ch?.country||'jp'))}${ch?.items.length?`<ol class="clist compact">${ch.items.slice(0,10).map((e,i)=>chartRow(e,i,{compact:true})).join('')}</ol>`:emptyState(t('empty.generic'))}</aside>
+    </div>
     <section class="sec h-fcs" id="secFanclub">${head(L('팬클럽 가입', 'ファンクラブ入会'), '#/fanclub', L('팬클럽 전체', 'すべて見る'))}
       <p class="h-fc-intro">${L('아티스트별로 조건과 회비, 실제 원문과 입력 도움을 확인하세요.','アーティストごとの条件・会費と、原文・入力サポートを確認。')}</p><ul class="h-fc-list" aria-busy="true"><li class="sk sk-line"></li></ul>
     </section>
     ${d.releases.length ? `<section class="sec" id="secReleases">${head(t('home.releases'), '#/goods')}<p class="h-release-note">${L('앨범 커버를 둘러보고, 상세에서 판매처별 상품 사진과 구매 절차를 확인하세요.','カバーを見て、詳細から販売店の商品写真と購入手順を確認。')}</p><div class="v2-grid h-releases" style="--min:clamp(132px,13vw,190px)">${d.releases.slice(0, 4).map(releaseCard).join('')}</div></section>` : ''}
     <div class="h-split" id="secTalkWrap"><section class="sec" id="secTalk">${head(ct('home.talk'), '#/community')}<div class="talk-body">${'<div class="sk sk-line"></div>'.repeat(5)}</div></section><section class="sec" id="secGals">${head(ct('home.gals'), '#/community/list')}<ol class="gal-rank">${'<li class="sk sk-line"></li>'.repeat(5)}</ol></section></div>
-    <div class="h-discovery-row">
-      <section class="sec" id="secNews">${head(t('home.news'),'#/news')}${homeNewsHtml()}</section>
-      <aside class="sec h-chart" id="secChart" aria-label="${ch?.country==='kr'?L('한국 차트 TOP 10','韓国チャート TOP 10'):L('일본 차트 TOP 10','日本チャート TOP 10')}">${head(ch?.country==='kr'?L('한국 차트 TOP 10','韓国チャート TOP 10'):L('일본 차트 TOP 10','日本チャート TOP 10'),'#/chart/'+(ch?.country||'jp'))}${ch?.items.length?`<ol class="clist compact">${ch.items.slice(0,10).map((e,i)=>chartRow(e,i,{compact:true})).join('')}</ol>`:emptyState(t('empty.generic'))}</aside>
-    </div>
-    ${festivals.length ? `<section class="sec" id="secFest">${head(L('한국·일본 음악 페스티벌', '韓国・日本の音楽フェス'), '#/concerts/festivals')}<ul class="v2-rail" style="--col:clamp(150px,19vw,240px)">${festivals.slice(0, 8).map(c => `<li>${festCard(c)}</li>`).join('')}</ul></section>` : ''}
-    ${abroad.length ? `<section class="sec" id="secAbroad">${head(t(`home.abroad.${ed}`), '#/concerts/abroad')}<ul class="v2-rail" style="--col:clamp(150px,19vw,240px)">${abroad.slice(0, 8).map(c => `<li>${posterCard(c)}</li>`).join('')}</ul></section>` : ''}
+    ${supportNavHtml()}
     <form class="h-goods-search" role="search" action="#/goods"><label for="hGoodsQ">${L('굿즈·앨범 판매처 찾기', 'グッズ・CDの販売店を探す')}</label><div>${icon('i-search')}<input id="hGoodsQ" name="q" type="search" maxlength="80" placeholder="${L('아티스트·앨범명으로 판매처·가격 비교', 'アーティスト・作品名で販売店を比較')}" autocomplete="off"><button type="submit" class="v2-btn is-dark">${L('비교하기', '比較する')}</button></div></form>
     ${artistRow(d)}<div class="awards-wrap">${awardsUpdatesHtml()}${homeAwardsHtml()}</div>`;
 }

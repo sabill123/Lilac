@@ -95,9 +95,9 @@ const full = () => ({ ...empty(), visiting: [{ id: 'v1', title: 'Visit' }], rele
   abroad: [{ id: 'ab1', title: 'Abroad' }], news: [{ id: 'n1' }], artists: [{ id: 'a/b', name: '<Artist>', origin: 'jp' }] });
 
 /* ================= section order ================= */
-await check('order: artist/support navigation, tickets/visiting, memberships/releases/community, news/chart, festivals/local shows', async()=>{
+await check('order: restored prior photo-first homepage, tickets/visiting, festivals/local, news/chart, memberships/releases/community', async()=>{
  homeData=full();await home.renderHome(root,()=>true);await flush();const h=root.innerHTML;
- const order=['class="cover-empty"','class="h-shortcuts"','id="secTickets"','id="secVisiting"','id="secFanclub"','id="secReleases"','id="secTalkWrap"','class="h-discovery-row"','id="secNews"','id="secChart"','id="secFest"','id="secAbroad"','class="h-goods-search"','id="secArtists"','class="awards-wrap"'];
+ const order=['class="cover-empty"','id="secTickets"','id="secVisiting"','id="secFest"','id="secAbroad"','class="h-discovery-row"','id="secNews"','id="secChart"','id="secFanclub"','id="secReleases"','id="secTalkWrap"','class="h-shortcuts"','class="h-goods-search"','id="secArtists"','class="awards-wrap"'];
  const positions=order.map(x=>at(h,x));for(let i=1;i<positions.length;i++)assert.ok(positions[i]>positions[i-1],order[i-1]+' precedes '+order[i]);assert.equal((h.match(/class="h-shortcuts"/g)||[]).length,1,'Only one support navigation');
  assert.doesNotMatch(h,/h-live-row/);assert.match(h,/class="h-discovery-row">\s*<section class="sec" id="secNews">/);
  for(const marker of ['data-poster="v1"','data-release','data-fest="f1"','data-rows="1"','data-chart','data-home-news-ui'])assert.ok(h.includes(marker),marker);
@@ -105,7 +105,7 @@ await check('order: artist/support navigation, tickets/visiting, memberships/rel
 await check('order: empty sources retain tickets and visiting, do not invent festivals/local shows/releases',async()=>{
  await home.renderHome(root,()=>true);await flush();const h=root.innerHTML;
  assert.ok(at(h,'id="secTickets"')<at(h,'id="secVisiting"'));assert.doesNotMatch(h,/id="secReleases"|id="secFest"|id="secAbroad"/);
- assert.ok(at(h,'id="secNews"')<at(h,'id="secChart"'));assert.ok(at(h,'id="secFanclub"')<at(h,'id="secNews"'));assert.match(box.innerHTML,/불러오지 못했습니다/);assert.match(h,/id="secTalkWrap"/);
+ assert.ok(at(h,'id="secNews"')<at(h,'id="secChart"'));assert.ok(at(h,'id="secChart"')<at(h,'id="secFanclub"'));assert.match(box.innerHTML,/불러오지 못했습니다/);assert.match(h,/id="secTalkWrap"/);
 });
 await check('content: help links, safe identities, unknown fanclub conditions, Japanese strings, no rejected layouts', async () => {
   homeData = full(); clubs = [{ found: true, artistId: 'new/group', artist: '<Artist>', name: '<Club>', overseas: 'unknown', fees: null, checkedAt: '2026-10-25T00:00:00Z' }];
@@ -181,4 +181,4 @@ if (controls.missed.length || controls.skipped.length || controls.invalid.length
 for (const { name, e } of failures) console.error(`FAIL ${name}\n  ${String(e?.message || e).split('\n').join('\n  ')}`);
 if (process.env.HUB_DEBUG) for (const { e } of failures) console.error(e?.stack);
 if (failures.length) { console.error(`\n${failures.length}/${total} home checks failed (${passed} passed)`); process.exit(1); }
-console.log(`PASS home (${total} checks): cover -> tools -> tickets -> visiting -> fanclub -> releases -> community -> news/compact chart -> festivals/local -> artist index -> awards; one support navigation; hydration <=16 candidates in <=12-id chunks (at most 2 requests), only missing ids, matching-only merge, failed-chunk tolerance, single remount with paused state, stale/leave fencing, origin-guarded ids; refresh preservation`);
+console.log(`PASS home (${total} checks): cover -> tickets -> visiting -> festivals/local -> news/compact chart -> fanclub -> releases -> community -> tools -> artist index -> awards; one support navigation; hydration <=16 candidates in <=12-id chunks (at most 2 requests), only missing ids, matching-only merge, failed-chunk tolerance, single remount with paused state, stale/leave fencing, origin-guarded ids; refresh preservation`);
