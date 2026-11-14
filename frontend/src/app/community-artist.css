@@ -1,0 +1,21 @@
+/* Artist community header: the same artist photo language as the artist hub (no blur, no empty white band). */
+.cm .cv.is-artist { border-radius: 10px; overflow: hidden; border: 1px solid #ece7f1; }
+.cm .cv.is-artist .cv-cover { display: block; height: clamp(150px, 18vw, 230px); background: #eee8f4; }
+.cm .cv.is-artist .cv-bg { inset: 0; filter: none; transform: none; opacity: 1; background-position: center 32%; }
+.cm .cv.is-artist .cv-cover::after { background: linear-gradient(0deg, rgba(15, 11, 21, .45), rgba(15, 11, 21, 0) 65%); }
+.cm .cv.is-artist .cv-bar { padding: 0 24px 16px; }
+.cm .cv.is-artist .cv-av { width: 88px; margin-top: -44px; }
+.cm .cv-id h1 { font-size: clamp(20px, 2vw, 26px); font-weight: 650; }
+.cm .cv-tabs { padding-inline: 16px; }
+/* Head filters scroll inside their own row instead of being covered by the search field. */
+.cm .feed-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.cm .feed-filter .chips { flex: 1 1 360px; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.cm .feed-filter .chips::-webkit-scrollbar { display: none; }
+.cm .feed-filter .chip { flex: none; }
+.cm .feed-search { flex: 1 1 220px; max-width: 360px; }
+@media (max-width: 640px) {
+  .cm .cv.is-artist .cv-bar { padding: 0 14px 12px; }
+  .cm .cv.is-artist .cv-av { width: 64px; margin-top: -32px; }
+  .cm .feed-search { max-width: none; flex-basis: 100%; }
+}
+.cm.cm-board, .cm.cm-post { padding-top: 8px; margin-top: 0; }

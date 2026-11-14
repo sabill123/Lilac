@@ -14,6 +14,7 @@ import { artistName, posterCard } from '../cards';
 import type { Concert } from '../cards';
 import { bindComments, commentsHtml, when, linkify, openShare, shareUrl, loginHref, copyText, avatar } from '../social';
 import type { Cmt } from '../social';
+import '../community-artist.css';
 
 interface GArtist { id: string; name: string; nameOriginal?: string | null; nameKo?: string | null; nameJa?: string | null; origin?: string; photo?: string | null; artwork?: string | null; chartHits?: number }
 interface Gal { id: string; kind: 'general' | 'artist'; artist?: GArtist }
@@ -353,8 +354,8 @@ async function renderPost(root: HTMLElement, alive: () => boolean, id: string, n
 
 /* ---------- 글쓰기 ---------- */
 interface Pic { data: string; w: number; h: number; url: string }
-const MAX_PICS = 6;
-const MAX_BYTES = 3 * 1024 * 1024;
+const MAX_PICS = 4;
+const MAX_BYTES = 1.5 * 1024 * 1024;
 
 async function toPic(file: File): Promise<Pic> {
   const dims = (src: string) => new Promise<{ w: number; h: number }>((res, rej) => { const im = new Image(); im.onload = () => res({ w: im.naturalWidth, h: im.naturalHeight }); im.onerror = rej; im.src = src; });

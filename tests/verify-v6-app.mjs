@@ -101,7 +101,7 @@ check('홈: 사진 배너·티켓 안내판·실제 발매 카드, 이전 3D 홈
 const sectionSource = home.slice(home.indexOf('function sectionsHtml'), home.indexOf('export async function renderHome'));
 const order = ['secTickets','secVisiting','secFest','secAbroad','secNews','secChart','secFanclub','secReleases','secTalkWrap','secArtists','awards-wrap'].map(k => k === 'secArtists' ? sectionSource.indexOf('artistRow(d)') : Math.max(sectionSource.indexOf('id="'+k+'"'), sectionSource.indexOf('class="'+k+'"')));
 check('홈 순서: 배너 → 티켓 → 다가오는 공연·페스티벌·현지 → 소식/보조 차트 → 팬클럽·신보·커뮤니티', /stage \+ sectionsHtml\(d\)/.test(home) && order.every((v,i)=>v>=0&&(i===0||v>order[i-1])), order.join(','));
-check('홈 배너: 같은 아티스트의 프로필·앨범/공연 2초 전환과 검증된 사진 조건', /COVER_FRAME_MS\s*=\s*2000/.test(homeCover) && /secondary/.test(homeCover) && /portrait/.test(homeCover) && /artistId/.test(homeCover));
+check('홈 배너: 같은 아티스트의 프로필·앨범/공연 6초 전환과 검증된 사진 조건', /COVER_FRAME_MS\s*=\s*6000/.test(homeCover) && /secondary/.test(homeCover) && /portrait/.test(homeCover) && /artistId/.test(homeCover));
 const stage3d = read(path.join(FE, 'src', 'three', 'stage3d.ts'));
 check('보존된 3D 모듈: 텍스처·렌더러 해제와 화면 밖·탭 숨김 시 정지', /dispose\(\)/.test(stage3d) && /forceContextLoss/.test(stage3d) && /createSceneLifecycle/.test(stage3d));
 check('섹션 설명 부제·방법 설명 상자 없이', !/sec-sub/.test(home) && !/class="note/.test(home) && /\.sec-sub \{ display: none; \}/.test(css));
