@@ -48,7 +48,7 @@ export async function renderConcertPage(root: HTMLElement, alive: () => boolean,
   document.title = `${c.title} · Lilac`;
   paint(root, alive, c as Fest, null, null);
   const q = new URLSearchParams({ provider: c.provider, url: c.url, ...(c.artistId ? { artistId: c.artistId } : {}), ...(c.performer ? { performer: c.performer } : {}) });
-  const [r, fx] = await Promise.all([api(`/api/live/detail?${q}`).catch(() => null), api('/api/live/fx').catch(() => null)]) as [DetailResponse | null, { jpyKrw?: number } | null];
+  const [r, fx] = await Promise.all([(c.provider === 'external' ? Promise.resolve(null) : api(`/api/live/detail?${q}`).catch(() => null)), api('/api/live/fx').catch(() => null)]) as [DetailResponse | null, { jpyKrw?: number } | null];
   if (!alive()) return;
   const y = window.scrollY;
   paint(root, alive, c as Fest, r, fx);
@@ -113,7 +113,8 @@ function paint(root: HTMLElement, alive: () => boolean, c: Fest, r: DetailRespon
   const reserveBox = schedCol || showCol ? `<div class="tl-reserve">${schedCol}${showCol}</div>` : `<div class="tl-reserve"><p class="tl-reserve-notice">${notice}</p></div>`;
 
   /* 버튼: 고스트(외국인 예매 / 팬클럽 가입 방법) + 주 버튼(예매처로) */
-  const bookLabel = c.provider === 'fanclub' ? t('fc.apply') : c.status === 'soldout' ? (ja() ? 'プレイガイドで確認' : '예매처에서 확인') : nextOpen ? (ja() ? '発売予定・ページを見る' : '판매예정 · 예매처 보기') : (ja() ? '予約する' : '예매하기');
+  const extHost = c.provider === 'external' ? (() => { try { return new URL(c.url).hostname; } catch { return ''; } })() : '';
+  const bookLabel = c.provider === 'external' ? (ja() ? `原文ページを開く (${extHost})` : `원문 페이지 열기 (${extHost})`) : c.provider === 'fanclub' ? t('fc.apply') : c.status === 'soldout' ? (ja() ? 'プレイガイドで確認' : '예매처에서 확인') : nextOpen ? (ja() ? '発売予定・ページを見る' : '판매예정 · 예매처 보기') : (ja() ? '予約する' : '예매하기');
   const bookHref = c.provider === 'fanclub' ? safeHref(withUtm(c.url, 'fanclub_sale'), false) : safeHref(c.url, false);
   const ghost = c.provider === 'fanclub' && fcHowHref(c) ? `<a class="tl-btn ghost xl" href="${esc(fcHowHref(c))}">${esc(t('fc.howLink'))}</a>`
     : b?.global ? `<a class="tl-btn ghost xl" href="${esc(safeHref(b.global.url, false))}" target="_blank" rel="noopener"><span>GLOBAL BOOKING</span></a>` : '';

@@ -1,4 +1,4 @@
-import { api, findCatalog, artUrl, esc, icon, me, refreshMe, setToken, needsLogin } from './api';
+import { api, findCatalog, artUrl, esc, icon, me, refreshMe, setToken, needsLogin, cssUrl } from './api';
 import { smartMatch } from './koja';
 import { renderMusicHome, renderMusicChart } from './discovery';
 import type { Artist, SeedTrack, Ev, Product, CatalogTrack, PlayableTrack } from './api';
@@ -425,7 +425,7 @@ export async function pageSchedule() {
           const link = urlOf.get(e.id);
           return `<div class="sch-row" ${a ? `data-href="#/artist/${a.id}"` : ''}>
             <div class="sch-date"><b>${day.getDate()}</b><span>${['일','월','화','수','목','금','토'][day.getDay()]}</span></div>
-            <div class="sch-poster" ${art ? `style="background-image:url(${esc(art)})"` : `data-artist="${esc(e.artist)}"`}></div>
+            <div class="sch-poster" ${art ? `style="background-image:${cssUrl(art)}"` : `data-artist="${esc(e.artist)}"`}></div>
             <div class="sch-meta">
               <div class="sch-top">
                 <span class="sch-type">${esc(e.type)}</span>
@@ -1001,9 +1001,9 @@ export async function pagePlaylist(id: string) {
   const totalMs = rows.reduce((s, r) => s + (r.durationMs || 0), 0);
   const totalTxt = totalMs ? `${Math.floor(totalMs / 60000)}분` : '';
   const coverHtml = covers.length >= 4
-    ? `<div class="sp-cover mosaic" data-tilt="9">${covers.map((x) => `<span style="background-image:url(${esc(x.artwork || '')})"></span>`).join('')}</div>`
+    ? `<div class="sp-cover mosaic" data-tilt="9">${covers.map((x) => `<span style="background-image:${cssUrl(x.artwork)}"></span>`).join('')}</div>`
     : covers[0]?.artwork
-      ? `<div class="sp-cover" style="background-image:url(${esc(covers[0].artwork)})" data-tilt="9"></div>`
+      ? `<div class="sp-cover" style="background-image:${cssUrl(covers[0].artwork)}" data-tilt="9"></div>`
       : `<div class="sp-cover empty" data-tilt="9">${icon('i-queue', 'ic ph-ic')}</div>`;
 
   root().innerHTML = `
@@ -1212,7 +1212,7 @@ export async function pageOrders() {
   }
   body.innerHTML = `<div class="ord-list">${orders.map((o) => `
     <a class="ord-card" href="#/orders/${o.id}">
-      <div class="ord-art" style="background-image:url(${esc(o.artwork || '')})">${o.artwork ? '' : icon('i-bag')}</div>
+      <div class="ord-art" style="background-image:${cssUrl(o.artwork)}">${o.artwork ? '' : icon('i-bag')}</div>
       <div class="ord-meta">
         <div class="ord-top"><span class="ord-id">${esc(o.id)}</span><span class="mp-status">${esc(o.status)}</span></div>
         <div class="ord-name">${esc(o.name)}</div>
@@ -1251,7 +1251,7 @@ export async function pageOrderDetail(id: string) {
       </div>
 
       <div class="ord-detail">
-        <div class="ord-detail-art" style="background-image:url(${esc(o.artwork || '')})"></div>
+        <div class="ord-detail-art" style="background-image:${cssUrl(o.artwork)}"></div>
         <table class="mp-table ord-table"><tbody>
           <tr><th>상품</th><td>${esc(o.name)}</td></tr>
           <tr><th>아티스트</th><td>${esc(o.brand)}</td></tr>

@@ -31,6 +31,23 @@ let DIR = null;
 const mem = new Map();
 const inflight = new Map();
 const loaded = new Set();
+/* 메모리 상한: 방문자 입력이 키가 되는 캐시(굿즈 검색어 등)가 메모리를 끝없이 키우지 않게 오래 안 쓴 것부터 내린다.
+   내린 키는 다시 필요하면 디스크에서 읽는다(loaded에서도 지운다). 갱신 중인 키는 내리지 않는다. */
+export const MEM_MAX = Number(process.env.LILAC_CACHE_MEM_MAX) || 500;
+const ephemeral = new Set(); // 디스크·DB에 남기지 않는 키(사용자 입력 키)
+function touch(key, entry) {
+  mem.delete(key); mem.set(key, entry);
+  if (mem.size > MEM_MAX) {
+    for (const k of mem.keys()) {
+      if (mem.size <= MEM_MAX) break;
+      if (k === key || inflight.has(k)) continue;
+      mem.delete(k); loaded.delete(k);
+    }
+  }
+}
+export function cacheStats() { return { mem: mem.size, loaded: loaded.size, inflight: inflight.size, max: MEM_MAX }; }
+/* 바깥에 보여 줄 오류 문구: 원천 오류 원문(내부 주소·스택 단서)을 그대로 내지 않는다 */
+export const publicError = (e) => (e ? 'upstream_unavailable' : null);
 
 export function initCache(dbDir) {
   DIR = path.join(dbDir, 'live-cache');
@@ -45,17 +62,20 @@ const fileOf = (key) => {
 };
 
 async function load(key) {
-  if (loaded.has(key) || !DIR) return mem.get(key) || null;
+  const hit = mem.get(key);
+  if (hit) { touch(key, hit); return hit; }
+  if (loaded.has(key) || !DIR || ephemeral.has(key)) return null;
   loaded.add(key);
+  if (loaded.size > MEM_MAX * 4) for (const k of loaded) { if (loaded.size <= MEM_MAX * 2) break; if (!mem.has(k)) loaded.delete(k); }
   try {
     const e = JSON.parse(await readFile(fileOf(key), 'utf8'));
-    if (e && e.value) mem.set(key, e);
+    if (e && e.value) touch(key, e);
   } catch { /* 처음 */ }
   return mem.get(key) || null;
 }
 
 async function persist(key, entry) {
-  if (!DIR) return;
+  if (!DIR || ephemeral.has(key)) return;
   try {
     await mkdir(DIR, { recursive: true });
     const p = fileOf(key);
@@ -91,13 +111,13 @@ async function refresh(key, fn) {
       }
       if (prev && prev.value && empty && allFailed(value)) {
         const kept = { ...prev, checkedAt: Date.now(), lastError: (value.sources || []).map((s) => `${s.provider || s.store}: ${s.error}`).join('; ') };
-        mem.set(key, kept);
+        touch(key, kept);
         persist(key, kept);
         return kept;
       }
       const sig = sigOf(value);
       const entry = { value, at: Date.now(), checkedAt: Date.now(), ms: Date.now() - t0, lastError: null, sig };
-      mem.set(key, entry);
+      touch(key, entry);
       persist(key, entry);
       const prevSig = prev ? prev.sig || sigOf(prev.value) : null;
       if (sig && sig !== prevSig) cacheEvents.emit('change', { key, at: entry.at, count: Array.isArray(value?.items) ? value.items.length : null, added: prev ? added(prev.value, value) : null, first: !prev });
@@ -105,7 +125,7 @@ async function refresh(key, fn) {
     } catch (e) {
       if (prev) {
         const kept = { ...prev, checkedAt: Date.now(), lastError: String(e?.message || e) };
-        mem.set(key, kept);
+        touch(key, kept);
         await persist(key, kept);
         return kept;
       }
@@ -121,11 +141,13 @@ async function refresh(key, fn) {
 function shape(entry, state) {
   return {
     ...entry.value,
-    cache: { state: entry.lastError ? 'stale' : state, checkedAt: new Date(entry.checkedAt || entry.at).toISOString(), updatedAt: new Date(entry.at).toISOString(), ageSec: Math.round((Date.now() - entry.at) / 1000), lastError: entry.lastError || null },
+    cache: { state: entry.lastError ? 'stale' : state, checkedAt: new Date(entry.checkedAt || entry.at).toISOString(), updatedAt: new Date(entry.at).toISOString(), ageSec: Math.round((Date.now() - entry.at) / 1000), lastError: publicError(entry.lastError) },
   };
 }
 
-export async function cached(key, ttlMs, fn, { budgetMs = 9000, retryAfterMs = 30000, empty = { items: [], sources: [] }, maxStaleMs = null, staleWaitMs = 8000 } = {}) {
+export async function cached(key, ttlMs, fn, { budgetMs = 9000, retryAfterMs = 30000, empty = { items: [], sources: [] }, maxStaleMs = null, staleWaitMs = 8000, persist: keep = true } = {}) {
+  if (!keep) ephemeral.add(key); // 사용자 입력 키: 메모리(LRU)에만
+  if (ephemeral.size > MEM_MAX * 4) { for (const k of ephemeral) { if (ephemeral.size <= MEM_MAX * 2) break; if (!mem.has(k) && !inflight.has(k)) ephemeral.delete(k); } }
   const entry = await load(key);
   if (entry && Date.now() - entry.at < ttlMs && (!entry.lastError || Date.now() - entry.checkedAt < retryAfterMs)) return shape(entry, 'fresh');
   if (entry) {
@@ -157,7 +179,7 @@ export async function cached(key, ttlMs, fn, { budgetMs = 9000, retryAfterMs = 3
     p.catch(() => {});
     return { ...empty, cache: { state: 'pending', updatedAt: null, ageSec: null, lastError: null }, pending: true };
   } catch (e) {
-    return { ...empty, cache: { state: 'error', updatedAt: null, ageSec: null, lastError: String(e?.message || e) }, error: String(e?.message || e) };
+    return { ...empty, cache: { state: 'error', updatedAt: null, ageSec: null, lastError: publicError(e) }, error: publicError(e) };
   } finally {
     clearTimeout(timer);
   }

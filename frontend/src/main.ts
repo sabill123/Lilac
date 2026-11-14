@@ -2,7 +2,7 @@ import { publicPreview, configurePublicPreview, probeDeploymentHealth, previewAc
 import { disposeDiscovery } from './discovery';
 import './styles/index.css';
 import { smartMatch, loadAliases } from './koja';
-import { api, me, refreshMe, esc, icon, findCatalog } from './api';
+import { api, me, refreshMe, esc, icon, findCatalog, cssUrl } from './api';
 import { initPlayer, loadLikes, toast, playerActions, getQueueContext, askName } from './player';
 import { t, setLocale, getLocale, LOCALES, withParticle } from './i18n';
 import type { Locale } from './i18n';
@@ -85,7 +85,7 @@ function paintSbList() {
   const ctx = getQueueContext();
   box.innerHTML = rows.map((i) => `
     <a class="sb-row ${i.kind === 'artist' ? 'round' : ''} ${ctx === `${i.kind}:${i.id}` ? 'playing' : ''}" href="${i.href}" data-key="${i.kind}:${i.id}" data-term="${i.kind === 'artist' ? esc(i.name) : ''}">
-      <span class="sb-cover ${i.kind === 'likes' ? 'liked' : ''}" ${i.art ? `style="background-image:url(${esc(i.art)})"` : ''}>
+      <span class="sb-cover ${i.kind === 'likes' ? 'liked' : ''}" ${i.art ? `style="background-image:${cssUrl(i.art)}"` : ''}>
         ${i.kind === 'likes' ? icon('i-heart-f', 'ic s') : i.art ? '' : icon(i.kind === 'artist' ? 'i-mic' : 'i-queue', 'ic s')}
         <span class="sb-play">${icon('i-play')}</span>
       </span>

@@ -9,10 +9,13 @@
  *  e+         : 상세 페이지의 회차(開場·開演)와 접수 목록(抽選/先着, 기간, 상태)
  *  티켓피아     : 공연 일시·좌석 등급별 가격·결제 수단·수령 방법·전자티켓 조건
  */
-import { fetchText, halfwidth } from './http.mjs';
+import { fetchText as rawFetchText, fetchViaCurl as rawFetchViaCurl, halfwidth, boundHtml, stripElements } from './http.mjs';
 
-const lines = (html) => html
-  .replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<noscript[\s\S]*?<\/noscript>/gi, ' ')
+const DETAIL_HOST = (host) => Object.values(HOSTS).some((re) => re.test(host));
+const fetchText = (url, opts = {}) => rawFetchText(url, { ...opts, hostCheck: DETAIL_HOST });
+const fetchViaCurl = (url, opts = {}) => rawFetchViaCurl(url, { ...opts, hostCheck: DETAIL_HOST });
+
+const lines = (html) => stripElements(boundHtml(html), { names: new Set(['script', 'style', 'noscript']) })
   .replace(/<br\s*\/?>/gi, '\n')
   .replace(/<\/(p|div|li|tr|h\d|dt|dd|th|td|section|ul|ol|table)>/gi, '\n')
   .replace(/<[^>]+>/g, ' ')
@@ -292,16 +295,25 @@ export function parseLtikeDetail(html, url) {
     refund: [], fetchedAt: new Date().toISOString(),
   };
 }
-async function ltikeDetail(url) { const { fetchViaCurl } = await import('./http.mjs'); return parseLtikeDetail(await fetchViaCurl(url, { timeout: 20000 }), url); }
+async function ltikeDetail(url) { return parseLtikeDetail(await fetchViaCurl(url, { timeout: 20000 }), url); }
 
 const PARSERS = { nol: nolDetail, melon: melonDetail, eplus: eplusDetail, pia: piaDetail, yes24: yes24Detail, ltike: ltikeDetail };
 const HOSTS = { nol: /(^|\.)nol\.yanolja\.com$|(^|\.)interpark\.com$/, melon: /(^|\.)ticket\.melon\.com$/, eplus: /(^|\.)eplus\.jp$/, pia: /(^|\.)pia\.jp$/, yes24: /(^|\.)ticket\.yes24\.com$/, ltike: /(^|\.)l-tike\.com$/ };
 
+/* 상세 페이지 주소는 화면(사용자)이 보낸 값이다: https·기본 포트·예매처 호스트만, 그리고 리다이렉트의 모든 홉도 같은 예매처 호스트 안에서만 */
+export function allowedDetailUrl(provider, url) {
+  if (!PARSERS[provider]) return null;
+  let u;
+  try { u = new URL(String(url || '')); } catch { return null; }
+  if (u.protocol !== 'https:' || u.port || u.username || u.password || !HOSTS[provider].test(u.hostname)) return null;
+  u.hash = '';
+  return u;
+}
 export async function concertDetail(provider, url) {
   const fn = PARSERS[provider];
   if (!fn) return null;
-  const u = new URL(url);
-  if (!HOSTS[provider].test(u.hostname)) throw new Error('host not allowed');
+  const u = allowedDetailUrl(provider, url);
+  if (!u) throw new Error('host not allowed');
   return fn(u.href);
 }
 

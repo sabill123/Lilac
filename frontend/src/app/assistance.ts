@@ -4,6 +4,8 @@ import './assistance.css';
 export interface AssistanceContext {
   kind: 'fanclub' | 'purchase'; artistId?: string; artistName: string;
   title: string; url: string; image?: string;
+  /** false: the URL came from the address bar and is shown as plain hostname text until the server confirms it as a known source. */
+  sourceTrusted?: boolean;
 }
 type Lang = 'ko' | 'ja';
 interface TranslatorInstance { translate(text: string): Promise<string>; destroy(): void }
@@ -112,15 +114,17 @@ export function offerLinkInfo(url: unknown, editions: OfferEdition[] = []): Offe
   return { kind: 'listing', edition: null };
 }
 
-function sourceLink(url: unknown, label: string): string {
+function sourceLink(url: unknown, label: string, trusted = true): string {
   const safe = assistanceUrl(url);
-  return safe ? `<a href="${escape(safe)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${escape(label)}</a>` : '';
+  if (!safe) return '';
+  if (!trusted) { let h = ''; try { h = new URL(safe).hostname; } catch { /* ignore */ } return `<span class="assist-source-pending" data-a="source-link">${escape(h)}</span>`; }
+  return `<a href="${escape(safe)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" data-a="source-link">${escape(label)}</a>`;
 }
 export function assistanceHtml(ctx: AssistanceContext): string {
   const l = (ko: string, ja: string) => localized(ko, ja);
   return `<section class="assistance" data-assistance aria-label="${l('가입·구매 도우미', '入会・購入サポート')}">
     <header class="assist-head"><h2>${l(ctx.kind === 'fanclub' ? '가입 조건, 원문부터 함께 읽어요' : '구매 조건, 원문부터 함께 읽어요', ctx.kind === 'fanclub' ? '入会条件を、原文から一緒に' : '購入条件を、原文から一緒に')}</h2><p>${[...new Set([ctx.artistName,ctx.title].filter(Boolean))].map(escape).join(' · ')}</p></header>
-    <div class="assist-actions"><button type="button" class="assist-primary" data-a="collect">${l('현재 공개 원문 확인', '現在の公開原文を確認')}</button>${sourceLink(ctx.url, l('공식 원문 열기', '公式原文を開く'))}</div>
+    <div class="assist-actions"><button type="button" class="assist-primary" data-a="collect">${l('현재 공개 원문 확인', '現在の公開原文を確認')}</button>${sourceLink(ctx.url, l('공식 원문 열기', '公式原文を開く'), ctx.sourceTrusted !== false)}</div>
     <p class="assist-notice">${l('로그인 전 공개된 내용만 확인합니다. 로그인·본인 인증·결제는 공식 사이트에서 직접 진행하세요. 확인되지 않은 가입 자격이나 필수 항목은 추정하지 않습니다.', 'ログイン前の公開情報だけを確認します。ログイン・本人認証・決済は公式サイトで行ってください。未確認の入会資格や必須項目は推測しません。')}</p>
     <div class="assist-actions"><button type="button" data-a="activate" disabled>${l('기기 내 번역 시작', '端末内翻訳を開始')}</button><button type="button" data-a="cancel" disabled>${l('중지·내용 지우기', '停止・内容を消去')}</button><button type="button" data-a="translate-sources" disabled>${l('확인한 원문 번역', '確認した原文を翻訳')}</button></div>
     <p role="status" aria-live="polite" data-a="translation-status">${l('브라우저 지원 확인 중', 'ブラウザーの対応を確認中')}</p>
@@ -335,6 +339,11 @@ export function mountAssistance(root: HTMLElement, ctx: AssistanceContext, optio
         if (image.complete && !image.naturalWidth) failed();
       });
       const readNothing = result?.status === 'unavailable' || !(Array.isArray(result?.sources) && result.sources.length);
+      if (!readNothing && ctx.sourceTrusted === false) {
+        // The server only serves fanclub/product URLs it already knows, so a successful read confirms the source.
+        const pending = host.querySelector<HTMLElement>('[data-a="source-link"]');
+        if (pending && pending.tagName !== 'A') pending.outerHTML = sourceLink(ctx.url, l('공식 원문 열기', '公式原文を開く'), true);
+      }
       el('fetch-status').textContent = readNothing
         ? l('공식 원문을 읽지 못했습니다. 가입·구매 조건은 미확인입니다. 공식 원문에서 직접 확인하세요.', '公式原文を読み取れませんでした。入会・購入条件は未確認です。公式原文で直接確認してください。')
         : result?.status === 'partial'

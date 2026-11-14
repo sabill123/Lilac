@@ -26,7 +26,12 @@ export const USER_PATHS = ['users.json', 'sessions.json', 'contacts.json', 'grou
 const MAX_FILE = 20 * 1024 * 1024;
 /* 수집 캐시: live-cache/*.json 중 사용자 데이터(팬클럽 추천 클릭)는 제외 */
 export const COLLECTED_DIR = 'live-cache';
-export const isCollected = (rel) => typeof rel === 'string' && rel.startsWith(`${COLLECTED_DIR}/`) && rel.endsWith('.json') && !USER_PATHS.includes(rel) && !rel.slice(COLLECTED_DIR.length + 1).includes('/');
+/* 방문자 입력이 키가 되는 캐시(굿즈 검색어)는 올리지 않는다 — 무료 DB(0.5GB)를 임의 검색으로 채울 수 있다 */
+const USER_KEYED = /^live-cache\/goods-/;
+export const isCollected = (rel) => typeof rel === 'string' && rel.startsWith(`${COLLECTED_DIR}/`) && rel.endsWith('.json') && !USER_PATHS.includes(rel) && !rel.slice(COLLECTED_DIR.length + 1).includes('/') && !USER_KEYED.test(rel);
+/* 부팅 복원 때 수집 캐시 한 파일의 상한(메모리 보호) */
+export const MAX_HYDRATE_COLLECTED = 1024 * 1024;
+export const HYDRATE_BATCH = 20;
 const MAX_COLLECTED_FILE = 5 * 1024 * 1024;
 
 /** 복원 병합: 디스크(배포 시드)와 저장본 중 무엇을 쓸지. 쓸 내용(문자열) 또는 null(디스크 유지) */
@@ -109,11 +114,24 @@ export function createPersistence({ url = process.env.DATABASE_URL, dbDir, inter
   /* 부팅: 저장된 사용자 파일을 디스크로. 서버가 파일을 읽기 전에 끝나야 한다 */
   async function hydrate() {
     const p = await db();
-    const { rows } = await p.query('SELECT path, body, hash, deleted FROM lilac_files');
+    /* 본문은 한꺼번에 읽지 않는다: 먼저 경로·크기만, 그다음 ${HYDRATE_BATCH}개씩 본문을 읽어 바로 내려쓴다(부팅 메모리 급증 방지) */
+    const { rows: meta } = await p.query('SELECT path, hash, deleted, octet_length(body) AS size FROM lilac_files');
+    const wanted = meta.filter((r) => safeRel(r.path) && !(isCollected(r.path) && (r.deleted || Number(r.size ?? r.body?.length ?? 0) > MAX_HYDRATE_COLLECTED)) && (isCollected(r.path) || !USER_KEYED.test(r.path)));
     let files = 0;
     let merged = 0;
-    for (const r of rows) {
-      if (!safeRel(r.path)) continue;
+    for (const r of meta) if (safeRel(r.path) && !isCollected(r.path) && r.deleted && !wanted.includes(r)) wanted.push(r);
+    for (let at = 0; at < wanted.length; at += HYDRATE_BATCH) {
+      const part = wanted.slice(at, at + HYDRATE_BATCH);
+      const live = part.filter((r) => !r.deleted).map((r) => r.path);
+      const bodies = new Map();
+      if (live.length) {
+        const { rows: got } = await p.query('SELECT path, body FROM lilac_files WHERE path = ANY($1::text[])', [live]);
+        const need = new Set(live);
+        for (const g of got) if (need.has(g.path)) bodies.set(g.path, g.body);
+      }
+    for (const m of part) {
+      const r = { ...m, body: bodies.get(m.path) };
+      if (!m.deleted && r.body == null) continue;
       const abs = path.join(dbDir, r.path);
       if (isCollected(r.path)) {
         if (r.deleted) continue;
@@ -136,6 +154,7 @@ export function createPersistence({ url = process.env.DATABASE_URL, dbDir, inter
       const st = await stat(abs);
       seen.set(r.path, { mtimeMs: st.mtimeMs, size: st.size, hash: r.hash });
       files++;
+    }
     }
     log.log(`[persist] 사용자 데이터 ${files}개 파일 복원 · 수집 캐시 ${merged}개 병합`);
     return { files, merged };
@@ -211,7 +230,8 @@ export function createPersistence({ url = process.env.DATABASE_URL, dbDir, inter
         [part.map((x) => x.f.rel), part.map((x) => x.upload || x.buf), part.map((x) => (x.upload ? sha(x.upload) : x.hash))]);
         for (const x of part) seenCollected.set(x.f.rel, { mtimeMs: x.f.mtimeMs, size: x.f.size, hash: x.hash });
       }
-      await p.query(`DELETE FROM lilac_files WHERE path LIKE 'live-cache/detail-%' AND updated_at < now() - interval '14 days'`).catch(() => {});
+      /* 수집 캐시는 다시 받을 수 있다: 14일 동안 갱신이 없던 항목은 지운다(키-값 누적 판정 kv-*는 제외). 사용자 입력 키(goods-*)는 남기지 않는다 */
+      await p.query(`DELETE FROM lilac_files WHERE path LIKE 'live-cache/%' AND path NOT LIKE 'live-cache/kv-%' AND (path LIKE 'live-cache/goods-%' OR updated_at < now() - interval '14 days')`).catch(() => {});
       return { uploaded: batch.length };
     })().finally(() => { runningCollected = null; });
     return runningCollected;

@@ -384,10 +384,8 @@ async function renderStatus(root: HTMLElement, alive: () => boolean) {
   const every = (sec: number) => (sec >= 3600 ? (ja ? `${Math.round(sec / 3600)}時間` : `${Math.round(sec / 3600)}시간`) : ja ? `${Math.round(sec / 60)}分` : `${Math.round(sec / 60)}분`);
   const n = (v: number) => (ja ? `${v.toLocaleString('ja-JP')}件` : `${v.toLocaleString('ko-KR')}건`);
   root.innerHTML = `<section class="page-head"><h1>${t('foot.status')}</h1></section><div class="sk sk-block"></div>`;
-  const [r, refs] = await Promise.all([
-    fetch('/api/live/status').then((x) => x.json()).catch(() => null),
-    fetch('/api/live/fc-referrals').then((x) => x.json()).catch(() => ({ items: [] })),
-  ]);
+  // 팬클럽 유입 집계는 관리자 전용(조작·노출 방지) — 공개 상태 화면에서는 요청하지 않는다
+  const r = await fetch('/api/live/status').then((x) => x.json()).catch(() => null);
   if (!alive()) return;
   if (!r) { root.innerHTML += `<p>${t('err.generic')}</p>`; return; }
   const H = ja ? ['データ', '件数', '最終更新', 'ソース別'] : ['데이터', '건수', '마지막 갱신', '출처별'];
@@ -400,8 +398,7 @@ async function renderStatus(root: HTMLElement, alive: () => boolean) {
     <div class="table-wrap"><table class="tbl"><thead><tr>${J.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>
     ${Object.entries(r.realtime.jobs as Record<string, { every: number; lastAt: string | null; next: string | null; runs: number; lastError: string | null; lastMs: number | null }>).map(([k, v]) => `<tr><td>${esc(L(ST_KEY, k))}</td><td>${every(v.every)}</td><td>${v.lastAt ? esc(ago(v.lastAt)) : '-'}${v.lastMs != null ? ` · ${(v.lastMs / 1000).toFixed(1)}${ja ? '秒' : '초'}` : ''}</td><td>${v.next ? esc(fmtTime(v.next)) : '-'}</td><td>${v.runs}</td><td>${v.lastError ? `<span class="bad">${ja ? '失敗' : '실패'}</span>` : ''}</td></tr>`).join('')}
     </tbody></table></div>` : ''}
-    <h2 class="day-h">${t('st.fcRefs')}</h2><p class="method">${t('st.fcRefs.sub')}</p>
-    ${(refs.items || []).length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>${ja ? 'アーティスト' : '아티스트'}</th><th>${t('st.fcJoin')}</th><th>${t('st.fcSale')}</th><th>${ja ? '直近7日' : '최근 7일'}</th></tr></thead><tbody>${(refs.items as { artistId: string; join: number; sale: number; byDay: Record<string, number> }[]).map((x) => { const since = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10); const d7 = Object.entries(x.byDay || {}).filter(([d]) => d >= since).reduce((m, [, v]) => m + v, 0); return `<tr><td>${esc(x.artistId)}</td><td>${x.join}</td><td>${x.sale}</td><td>${d7}</td></tr>`; }).join('')}</tbody></table></div>` : `<p class="note">${t('empty.generic')}</p>`}`;
+`;
 }
 
 document.addEventListener('click', (e) => {

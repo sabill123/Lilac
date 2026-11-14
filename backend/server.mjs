@@ -30,6 +30,7 @@ import { createCommunity } from './lib/community.mjs';
 import { createPersistence } from './lib/persist.mjs';
 import { flushAllKv } from './lib/live/cache.mjs';
 import { cp, access } from 'node:fs/promises';
+import { isIPv6 } from 'node:net';
 import { serverTimeHandler } from './lib/server-time.mjs';
 
 const DB_DIR = process.env.LILAC_DB_DIR ? path.resolve(process.env.LILAC_DB_DIR) : path.join(__dirname, '..', 'db');
@@ -88,6 +89,66 @@ app.use((_req, res, next) => {
 app.disable('x-powered-by');
 /* 프록시 뒤(Vercel → Render)에서는 실제 방문자 IP가 X-Forwarded-For에 있다. 믿을 프록시 홉 수만큼만 */
 if (process.env.LILAC_TRUST_PROXY) app.set('trust proxy', Number(process.env.LILAC_TRUST_PROXY) || process.env.LILAC_TRUST_PROXY);
+/* ---------- 요청자 식별 ----------
+   IPv6 사용자는 /64 블록 하나를 통째로 갖는 경우가 많다. 주소 하나씩 세면 한 사람이 2^64개 키를 만든다.
+   그래서 IPv6는 /64 접두사로 묶어서 센다. IPv4-mapped 주소는 IPv4로 본다. */
+function v6Prefix64(ip) {
+  const bare = ip.split('%')[0];
+  const [head, tail = ''] = bare.split('::');
+  const h = head ? head.split(':') : [];
+  const t = bare.includes('::') && tail ? tail.split(':') : [];
+  const groups = bare.includes('::') ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t] : h;
+  return groups.slice(0, 4).map((g) => (parseInt(g || '0', 16) || 0).toString(16)).join(':') + '::/64';
+}
+function clientIp(req) {
+  const ip = String(req.ip || req.socket?.remoteAddress || 'unknown');
+  const mapped = ip.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i);
+  if (mapped) return mapped[1];
+  if (isIPv6(ip.split('%')[0])) return v6Prefix64(ip);
+  return ip.slice(0, 64);
+}
+const LOOPBACK_RE = /^(::1|::ffff:127\.0\.0\.1|127\.0\.0\.1)$/;
+/* 고정 길이 창(window) 카운터. 키 수에 상한을 두고, 넘치면 만료된 것부터, 그래도 넘치면 가장 오래된 것부터 지운다. */
+function makeWindowLimiter({ windowMs, max, cap = 20000 }) {
+  const m = new Map();
+  const prune = (now) => {
+    if (m.size <= cap) return;
+    for (const [k, v] of m) if (now - v.at > windowMs) m.delete(k);
+    while (m.size > cap) m.delete(m.keys().next().value);
+  };
+  const live = (key, now) => { const v = m.get(key); if (!v || now - v.at > windowMs) { if (v) m.delete(key); return null; } return v; };
+  const wait = (v, now) => Math.max(1, Math.ceil((windowMs - (now - v.at)) / 1000));
+  return {
+    /** 시도 하나를 세고, 상한을 넘었으면 남은 초를 돌려준다 */
+    hit(key, now = Date.now()) {
+      const v = live(key, now);
+      if (!v) { m.set(key, { at: now, n: 1 }); prune(now); return max >= 1 ? 0 : wait({ at: now }, now); }
+      return ++v.n > max ? wait(v, now) : 0;
+    },
+    /** 세지 않고 이미 상한에 닿았는지만 본다 */
+    check(key, now = Date.now()) { const v = live(key, now); return v && v.n >= max ? wait(v, now) : 0; },
+    add(key, now = Date.now()) { const v = live(key, now); if (v) v.n++; else { m.set(key, { at: now, n: 1 }); prune(now); } },
+    clear(key) { m.delete(key); },
+    get size() { return m.size; },
+  };
+}
+const tooMany = (res, sec, error = '요청이 너무 많습니다') => { res.set('Retry-After', String(sec)); return res.status(429).json({ error, code: 'RATE_LIMITED', retryAfterSec: sec }); };
+
+/* ---------- 원본(Render) 직접 호출 차단 (선택) ----------
+   Render 주소가 공개돼 있어 Vercel을 거치지 않고 직접 부르면 X-Forwarded-For를 마음대로 넣어
+   IP 기준 제한을 우회할 수 있다. LILAC_EDGE_SECRET을 설정하면 Vercel 엣지가 붙인
+   x-lilac-edge 헤더가 있는 요청만 받는다(/api/health 는 keepalive·self-ping 용으로 제외). */
+const EDGE_SECRET = process.env.LILAC_EDGE_SECRET || '';
+if (IS_PRODUCTION && !EDGE_SECRET) console.warn('[lilac] LILAC_EDGE_SECRET 미설정 — 원본 직접 호출 시 X-Forwarded-For 위조로 IP 제한을 우회할 수 있습니다(docs/deployment.md 참고)');
+app.use((req, res, next) => {
+  if (!EDGE_SECRET) return next();
+  const p = req.path.toLowerCase().replace(/\/+$/, '');
+  if (!p.startsWith('/api') || p === '/api/health') return next();
+  const got = String(req.headers['x-lilac-edge'] || '');
+  const ok = Buffer.byteLength(got) === Buffer.byteLength(EDGE_SECRET) && timingSafeEqual(Buffer.from(got), Buffer.from(EDGE_SECRET));
+  if (!ok) return res.status(403).json({ error: '허용되지 않은 경로입니다', code: 'EDGE_REQUIRED' });
+  next();
+});
 // Express 4 does not forward rejected async route handlers to the error middleware.
 for (const method of ['get', 'post', 'put', 'patch', 'delete']) {
   const register = app[method].bind(app);
@@ -113,20 +174,96 @@ app.use((req, res, next) => {
   res.set('X-Content-Type-Options', 'nosniff');
   res.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.set('Cache-Control', 'no-store');
+  /* API 응답은 문서로 렌더링되거나 프레임에 담길 이유가 없다 */
+  res.set('X-Frame-Options', 'DENY');
+  res.set('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+  res.set('Strict-Transport-Security', 'max-age=31536000');
   if (!originAllowed(req) || (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.headers['sec-fetch-site'] === 'cross-site' && !req.headers.origin)) {
     return res.status(403).json({ error: '허용되지 않은 요청 출처입니다', code: 'ORIGIN_FORBIDDEN' });
   }
   next();
 });
-const requestWindows = new Map();
-app.use((req, res, next) => {
-  if (!/^\/api\/(auth\/(signup|login)|contact|ai\/)/.test(securityPath(req))) return next();
-  const key = (req.ip || req.socket.remoteAddress || 'unknown') + ':' + securityPath(req);
-  const now = Date.now();
-  if (requestWindows.size > 10000) for (const [k, v] of requestWindows) if (now - v.at > 60000) requestWindows.delete(k);
-  const v = requestWindows.get(key);
-  if (!v || now - v.at > 60000) requestWindows.set(key, { at: now, n: 1 });
-  else if (++v.n > 20) { res.set('Retry-After', '60'); return res.status(429).json({ error: '요청이 너무 많습니다', code: 'RATE_LIMITED' }); }
+/* ---------- 요청 제한 (무료 단일 인스턴스 기준) ----------
+   1) 경로별: 로그인 10/분, 가입 시도 20/분, 문의 3/10분, AI 20/분 (IP 단위, 항상 적용)
+   2) 전체 API 120/분 (이미지 프록시는 600/분 별도)
+   3) 외부 사이트를 호출하는 경로 30/분 + 동시 실행 6개(대기열 24·최대 8초, 넘치면 503)
+   SSE·health 는 2)·3)에서 제외한다. 운영이 아닌 로컬 루프백 개발 서버는 2)·3)을 건너뛴다. */
+const ROUTE_LIMITS = [
+  [/^\/api\/auth\/login$/, 60_000, 10],
+  [/^\/api\/auth\/signup$/, 60_000, 20],
+  [/^\/api\/contact$/, 10 * 60_000, 3],
+  [/^\/api\/ai\//, 60_000, 20],
+].map(([re, windowMs, max]) => ({ re, lim: makeWindowLimiter({ windowMs, max }) }));
+const apiLimiter = makeWindowLimiter({ windowMs: 60_000, max: Number(process.env.LILAC_API_RATE_PER_MIN) || 240 });
+const mediaLimiter = makeWindowLimiter({ windowMs: 60_000, max: 600 });
+const outboundLimiter = makeWindowLimiter({ windowMs: 60_000, max: Number(process.env.LILAC_OUTBOUND_RATE_PER_MIN) || 60 });
+const OUTBOUND_CONCURRENCY = Number(process.env.LILAC_OUTBOUND_CONCURRENCY) || 6;
+const OUTBOUND_QUEUE_MAX = 24;
+const OUTBOUND_WAIT_MS = 8000;
+let outboundActive = 0;
+const outboundQueue = [];
+function acquireOutbound() {
+  if (outboundActive < OUTBOUND_CONCURRENCY) { outboundActive++; return Promise.resolve(true); }
+  if (outboundQueue.length >= OUTBOUND_QUEUE_MAX) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const w = { resolve };
+    w.timer = setTimeout(() => { const i = outboundQueue.indexOf(w); if (i >= 0) outboundQueue.splice(i, 1); resolve(false); }, OUTBOUND_WAIT_MS);
+    outboundQueue.push(w);
+  });
+}
+function releaseOutbound() {
+  const w = outboundQueue.shift();
+  if (w) { clearTimeout(w.timer); w.resolve(true); } // 자리를 그대로 넘긴다
+  else outboundActive = Math.max(0, outboundActive - 1);
+}
+const OUTBOUND_RE = /^\/api\/(?:live\/(?:detail|goods|artist|assistance|portraits|display-names)$|catalog\/|search$|youtube\/|releases$|social\/lookup$|fx\/series$)/;
+const isOutbound = (p, req) => OUTBOUND_RE.test(p) || (p === '/api/live/news' && !!req.query?.artist);
+const relaxedLocal = (req) => !IS_PRODUCTION && LOOPBACK_RE.test(req.socket?.remoteAddress || '');
+app.use(async (req, res, next) => {
+  const p = securityPath(req);
+  if (!p.startsWith('/api')) return next();
+  const ip = clientIp(req);
+  for (const { re, lim } of ROUTE_LIMITS) if (re.test(p)) { const w = lim.hit(ip); if (w) return tooMany(res, w); }
+  if (p === '/api/health' || p === '/api/live/stream' || relaxedLocal(req)) return next();
+  const media = p === '/api/live/img' || p.startsWith('/api/community/img/');
+  const w = (media ? mediaLimiter : apiLimiter).hit(ip);
+  if (w) return tooMany(res, w);
+  if (!isOutbound(p, req)) return next();
+  const w2 = outboundLimiter.hit(ip);
+  if (w2) return tooMany(res, w2);
+  let gone = false;
+  const onGone = () => { gone = true; };
+  res.once('close', onGone);
+  const ok = await acquireOutbound();
+  res.off('close', onGone);
+  if (!ok) { res.set('Retry-After', '5'); return res.status(503).json({ error: '잠시 후 다시 시도해 주세요', code: 'BUSY' }); }
+  if (gone || res.destroyed || res.writableEnded) { releaseOutbound(); return; }
+  let released = false;
+  const release = () => { if (!released) { released = true; releaseOutbound(); } };
+  res.once('finish', release);
+  res.once('close', release);
+  next();
+});
+/* ---------- 실시간 스트림(SSE) 연결 상한: 전체 300, IP당 3 ---------- */
+const SSE_MAX_TOTAL = 300;
+const SSE_MAX_PER_IP = 3;
+let sseTotal = 0;
+const ssePerIp = new Map();
+app.use('/api/live/stream', (req, res, next) => {
+  if (req.method !== 'GET') return next();
+  const ip = clientIp(req);
+  const n = ssePerIp.get(ip) || 0;
+  if (sseTotal >= SSE_MAX_TOTAL || n >= SSE_MAX_PER_IP) { res.set('Retry-After', '30'); return res.status(503).json({ error: '실시간 연결이 너무 많습니다', code: 'STREAM_LIMIT' }); }
+  sseTotal++;
+  ssePerIp.set(ip, n + 1);
+  let done = false;
+  const rel = () => {
+    if (done) return; done = true; sseTotal = Math.max(0, sseTotal - 1);
+    const c = (ssePerIp.get(ip) || 1) - 1;
+    if (c <= 0) ssePerIp.delete(ip); else ssePerIp.set(ip, c);
+  };
+  res.once('close', rel);
+  req.once('close', rel);
   next();
 });
 app.use(cors({ origin: (origin, cb) => cb(null, origin || false), methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', 'X-Lilac-Admin-Token'] }));
@@ -148,10 +285,22 @@ app.use((req, res, next) => {
   }
   next();
 });
-/* 갤러리 글쓰기만 이미지(base64)를 받으므로 크게, 나머지는 기본 100kb */
-const jsonSmall = express.json();
-const jsonLarge = express.json({ limit: '24mb' });
-app.use((req, res, next) => (req.method === 'POST' && /^\/api\/community\/b\/[^/]+$/.test(req.path) ? jsonLarge : jsonSmall)(req, res, next));
+/* 본문 크기: 기본 64kb, 플레이리스트 256kb. 갤러리 글쓰기만 이미지(base64)를 받으므로 8mb인데,
+   큰 본문을 읽기 전에 헤더의 로그인 토큰부터 확인한다(익명이 수십 MB를 파싱시키지 못하게).
+   gzip 등 압축 본문은 받지 않는다(작은 요청이 메모리에서 크게 풀리는 것 방지). */
+const jsonSmall = express.json({ limit: '64kb', inflate: false });
+const jsonMedium = express.json({ limit: '256kb', inflate: false });
+const jsonLarge = express.json({ limit: '8mb', inflate: false });
+app.use(async (req, res, next) => {
+  try {
+    if (req.method === 'POST' && /^\/api\/community\/b\/[^/]+$/.test(req.path)) {
+      if (!(await currentUser(req))) { res.set('Connection', 'close'); return res.status(401).json({ error: '로그인이 필요합니다', code: 'UNAUTHENTICATED' }); }
+      return jsonLarge(req, res, next);
+    }
+    if (/^\/api\/playlists(?:\/|$)/.test(req.path)) return jsonMedium(req, res, next);
+    return jsonSmall(req, res, next);
+  } catch (error) { next(error); }
+});
 
 const readJson = async (name, fallback = null) => {
   try { return JSON.parse(await readFile(path.join(DB_DIR, `${name}.json`), 'utf-8')); }
@@ -248,26 +397,28 @@ async function verifyPassword(password, stored) {
 /* ---------- 인증 시도 제한 ----------
    로그인에 아무 제한이 없으면 비밀번호를 무한히 대입할 수 있다.
    IP+이메일 단위로 창을 두고, 창 안에서 실패가 쌓이면 잠시 막는다. */
+/* 세 겹으로 센다:
+   · IP+이메일 10분 8회 (기존)
+   · 이메일 하나에 IP 무관 1시간 20회 — IP를 바꿔 가며 한 계정을 대입하는 공격 차단
+   · 전체 10분 300회 실패면 잠시 모든 로그인 차단 — 대량 계정 대입(크리덴셜 스터핑) 차단기
+   각 지도는 키 수 상한이 있어 메모리가 무한히 늘지 않는다. */
 const AUTH_WINDOW_MS = 10 * 60_000;
 const AUTH_MAX_FAILS = 8;
-const authFails = new Map();
-
+const authFails = makeWindowLimiter({ windowMs: AUTH_WINDOW_MS, max: AUTH_MAX_FAILS, cap: 20000 });
+const accountFails = makeWindowLimiter({ windowMs: 60 * 60_000, max: 20, cap: 20000 });
+const globalLoginFails = makeWindowLimiter({ windowMs: 10 * 60_000, max: Number(process.env.LILAC_LOGIN_GLOBAL_FAILS) || 300, cap: 1 });
+const normEmail = (email) => String(email || '').trim().toLowerCase().slice(0, 254);
 function authKey(req, email) {
-  const ip = req.ip || req.socket?.remoteAddress || 'unknown';
-  return `${ip}|${String(email || '').toLowerCase()}`;
+  return { pair: `${clientIp(req)}|${normEmail(email)}`, account: normEmail(email) };
 }
 function authBlocked(key) {
-  const rec = authFails.get(key);
-  if (!rec) return 0;
-  if (Date.now() - rec.at > AUTH_WINDOW_MS) { authFails.delete(key); return 0; }
-  return rec.n >= AUTH_MAX_FAILS ? Math.ceil((AUTH_WINDOW_MS - (Date.now() - rec.at)) / 1000) : 0;
+  return Math.max(authFails.check(key.pair), accountFails.check(key.account), globalLoginFails.check('all'));
 }
-function noteAuthFail(key) {
-  const rec = authFails.get(key);
-  if (!rec || Date.now() - rec.at > AUTH_WINDOW_MS) authFails.set(key, { n: 1, at: Date.now() });
-  else rec.n++;
-}
-const clearAuthFail = (key) => authFails.delete(key);
+function noteAuthFail(key) { authFails.add(key.pair); accountFails.add(key.account); globalLoginFails.add('all'); }
+const clearAuthFail = (key) => authFails.clear(key.pair);
+/* 없는 계정이어도 같은 시간이 걸리게 가짜 해시를 한 번 검증한다(응답 시간으로 가입 여부를 알 수 없게) */
+let dummyHashPromise = null;
+const dummyHash = () => (dummyHashPromise ||= hashPassword(randomUUID()));
 
 /* ---------- 한글 검색용 읽기 색인 ----------
    수집된 실데이터의 일본어 표기를 형태소 분석해 읽기를 만들어 둔 것.
@@ -348,7 +499,7 @@ function lookupIndex(q, limit = 3) {
 async function fetchJsonRetry(url, tries = 3) {
   for (let i = 0; i < tries; i++) {
     try {
-      const r = await fetch(url, { headers: { 'user-agent': 'lilac-demo/0.3' } });
+      const r = await fetch(url, { headers: { 'user-agent': 'lilac-demo/0.3' }, signal: AbortSignal.timeout(6000) });
       const txt = await r.text();
       if (txt.trim().startsWith('{')) return JSON.parse(txt);
     } catch { /* 다음 시도 */ }
@@ -357,7 +508,7 @@ async function fetchJsonRetry(url, tries = 3) {
   return null;
 }
 
-app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'lilac-backend', version: '0.4', revision: process.env.RENDER_GIT_COMMIT || process.env.LILAC_RELEASE_REVISION || null, uptimeSec: Math.round(process.uptime()), rssMb: Math.round(process.memoryUsage().rss / 1048576) }));
+app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'lilac-backend', version: '0.4', revision: process.env.RENDER_GIT_COMMIT || process.env.LILAC_RELEASE_REVISION || null, uptimeSec: Math.round(process.uptime()) }));
 // 티켓 오픈 경계·화면 KST 서버시계의 기준. 인증 없음, 고정 크기, no-store.
 app.get('/api/time', serverTimeHandler());
 
@@ -408,6 +559,7 @@ app.get('/api/focus/mixes', (_req, res) => res.json({
   model: process.env.LETSUR_MODEL_CODE || 'gpt-5.4',
 }));
 
+const aiDaily = makeWindowLimiter({ windowMs: 24 * 60 * 60_000, max: 10, cap: 50000 });
 app.post('/api/ai/focus-session', requireUser(async (req, res) => {
   const task = String(req.body?.task || '').trim().slice(0, 240);
   const mode = ['deep', 'balanced', 'energy'].includes(req.body?.mode) ? req.body.mode : 'balanced';
@@ -415,6 +567,8 @@ app.post('/api/ai/focus-session', requireUser(async (req, res) => {
   const fallback = localFocusSession({ task, mode, minutes });
   const apiKey = process.env.LETSUR_API_KEY;
   if (!apiKey) return res.json({ session: fallback, source: 'local', model: null });
+  // 유료 모델 호출은 사용자당 하루 10회. 넘으면 로컬 추천으로 대신한다.
+  if (aiDaily.hit(req.user.id)) return res.json({ session: fallback, source: 'local-quota', model: null });
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20_000);
@@ -534,7 +688,7 @@ app.post('/api/contact', async (req, res) => {
     const list = await readJson('contacts', []);
     list.unshift(entry);
     await writeJson('contacts', list.slice(0, 500)); // 데모라 상한을 둔다
-    console.log(`[lilac] 문의 접수 ${entry.id} · ${topic} · ${org}`);
+    console.log(`[lilac] 문의 접수 ${entry.id}`);
     res.json({ ok: true, id: entry.id });
   } catch (e) {
     console.warn('[lilac] contact save failed:', e?.message || String(e));
@@ -637,7 +791,7 @@ app.get('/api/catalog/albums', async (req, res) => {
   if (!term) return res.status(400).json({ error: 'term required' , code: 'INVALID_INPUT' });
   try {
     const url = `https://itunes.apple.com/search?media=music&entity=album&country=jp&limit=12&term=${encodeURIComponent(term)}`;
-    const r = await fetch(url, { headers: { 'user-agent': 'lilac-demo/0.3' } });
+    const r = await fetch(url, { headers: { 'user-agent': 'lilac-demo/0.3' }, signal: AbortSignal.timeout(6000) });
     const data = await r.json();
     res.json({
       albums: (data.results || []).map((a) => ({
@@ -660,6 +814,9 @@ app.get('/api/catalog/albums', async (req, res) => {
    요청 수 자체가 병목이라 배치로 묶는다. */
 const catalogMemo = new Map();   // term → { at, hit }
 const CATALOG_TTL = 30 * 60 * 1000;
+const CATALOG_MEMO_MAX = 2000;
+/** 삽입 순서가 가장 오래된 항목부터 지워 크기를 묶는다 */
+function capMap(map, max) { while (map.size > max) map.delete(map.keys().next().value); }
 
 async function lookupOne(term) {
   const key = term.toLowerCase();
@@ -673,12 +830,15 @@ async function lookupOne(term) {
     artwork: (t.artworkUrl100 || '').replace('100x100', '400x400'),
     preview: t.previewUrl, appleUrl: t.trackViewUrl, durationMs: t.trackTimeMillis || 0,
   } : null;
+  catalogMemo.delete(key);
   catalogMemo.set(key, { at: Date.now(), hit });
+  capMap(catalogMemo, CATALOG_MEMO_MAX);
   return hit;
 }
 
 app.post('/api/catalog/batch', async (req, res) => {
-  const terms = Array.isArray(req.body?.terms) ? req.body.terms.slice(0, 40) : [];
+  // 문자열 검색어만, 1~100자, 한 번에 20개까지 (각각이 외부 호출이 된다)
+  const terms = Array.isArray(req.body?.terms) ? [...new Set(req.body.terms.filter((t) => typeof t === 'string').map((t) => t.trim()).filter((t) => t && t.length <= 100))].slice(0, 20) : [];
   if (!terms.length) return res.json({ results: {} });
   // 캐시된 것은 즉시, 나머지만 병렬로 (동시 6개까지)
   const results = {};
@@ -1008,27 +1168,28 @@ app.get('/api/search', async (req, res) => {
 // 공개 watch 페이지에서 조회수·게시일을 읽는다 (API 키 불필요). 30분 캐시.
 const ytCache = new Map(); // id -> { at, views, publishDate, title }
 const YT_TTL = 30 * 60 * 1000;
+const YT_FAIL_TTL = 10 * 60 * 1000; // 실패·조회수 0도 10분 기억해 같은 ID로 반복 호출을 막는다
+const YT_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36';
 
 async function ytStat(id) {
   const hit = ytCache.get(id);
-  if (hit && Date.now() - hit.at < YT_TTL) return hit;
+  if (hit && Date.now() - hit.at < (hit.live ? YT_TTL : YT_FAIL_TTL)) return hit;
+  const remember = (rec) => { ytCache.delete(id); ytCache.set(id, rec); capMap(ytCache, 2000); return rec; };
   try {
-    const r = await fetch(`https://www.youtube.com/watch?v=${id}`, { headers: { 'user-agent': UA, 'accept-language': 'ja,en;q=0.8' } });
+    const r = await fetch(`https://www.youtube.com/watch?v=${id}`, { headers: { 'user-agent': UA, 'accept-language': 'ja,en;q=0.8' }, signal: AbortSignal.timeout(6000) });
     const html = await r.text();
     const views = Number(html.match(/"viewCount":"(\d+)"/)?.[1] || 0);
     const publishDate = html.match(/"publishDate":"([^"]+)"/)?.[1] || html.match(/"uploadDate":"([^"]+)"/)?.[1] || null;
     const title = html.match(/<meta name="title" content="([^"]+)"/)?.[1] || null;
-    const rec = { at: Date.now(), views, publishDate, title, live: views > 0 };
-    if (views) ytCache.set(id, rec);
-    return rec;
+    return remember({ at: Date.now(), views, publishDate, title, live: views > 0 });
   } catch {
-    return { at: Date.now(), views: 0, publishDate: null, title: null, live: false };
+    return remember({ at: Date.now(), views: 0, publishDate: null, title: null, live: false });
   }
 }
 
 app.get('/api/youtube/stats', async (req, res) => {
-  const ids = String(req.query.ids || '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 12);
+  const ids = [...new Set(String(req.query.ids || '').split(',').map((s) => s.trim()).filter((s) => YT_ID_RE.test(s)))].slice(0, 6);
   if (!ids.length) return res.status(400).json({ error: 'ids required' , code: 'INVALID_INPUT' });
   const out = {};
   await Promise.all(ids.map(async (id) => { out[id] = await ytStat(id); }));
@@ -1037,14 +1198,21 @@ app.get('/api/youtube/stats', async (req, res) => {
 
 /* ================= 실제 발매 일정 (iTunes releaseDate 기반) ================= */
 let releaseCache = { at: 0, data: null };
+let releaseInflight = null; // 캐시가 만료된 순간 동시 요청이 각자 전체 수집을 시작하지 않게 하나로 묶는다
 app.get('/api/releases', async (_req, res) => {
   if (Date.now() - releaseCache.at < 60 * 60 * 1000 && releaseCache.data) return res.json(releaseCache.data);
+  if (!releaseInflight) releaseInflight = buildReleases().finally(() => { releaseInflight = null; });
+  res.json(await releaseInflight);
+});
+async function buildReleases() {
   const artists = await readJson('artists', []);
   const out = [];
-  await Promise.all(artists.map(async (a) => {
+  let cursor = 0;
+  const worker = async () => { while (cursor < artists.length) { const a = artists[cursor++]; await releaseOf(a); } };
+  const releaseOf = async (a) => {
     try {
       const url = `https://itunes.apple.com/search?media=music&entity=album&country=jp&limit=6&term=${encodeURIComponent(a.searchTerm)}`;
-      const r = await fetch(url, { headers: { 'user-agent': 'lilac-demo/0.3' } });
+      const r = await fetch(url, { headers: { 'user-agent': 'lilac-demo/0.3' }, signal: AbortSignal.timeout(6000) });
       const j = await r.json();
       (j.results || [])
         .filter((x) => x.artistName === a.searchTerm || x.artistName === a.name || x.artistName === a.nameJa)
@@ -1058,12 +1226,13 @@ app.get('/api/releases', async (_req, res) => {
           url: x.collectionViewUrl,
         }));
     } catch { /* skip */ }
-  }));
+  };
+  await Promise.all(Array.from({ length: Math.min(4, artists.length) }, worker));
   out.sort((x, y) => y.date.localeCompare(x.date));
   const data = { updated: new Date().toISOString(), count: out.length, releases: out.slice(0, 40) };
   releaseCache = { at: Date.now(), data };
-  res.json(data);
-});
+  return data;
+}
 
 /* ================= 아티스트 실제 지표 ================= */
 app.get('/api/artist/:id/stats', async (req, res) => {
@@ -1111,7 +1280,7 @@ let appleChartCache = { at: 0, data: null };
 async function fetchAppleChart() {
   if (Date.now() - appleChartCache.at < 10 * 60 * 1000 && appleChartCache.data) return appleChartCache.data;
   const r = await fetch('https://rss.marketingtools.apple.com/api/v2/jp/music/most-played/25/songs.json', {
-    headers: { 'user-agent': 'lilac-demo/0.3' },
+    headers: { 'user-agent': 'lilac-demo/0.3' }, signal: AbortSignal.timeout(6000),
   });
   const j = await r.json();
   const list = (j.feed?.results || []).map((s, i) => ({
@@ -1292,6 +1461,25 @@ app.get('/api/chart', async (req, res) => {
 
    토큰 → userId 매핑을 여러 개 보관하고, 요청마다 토큰으로 사용자를 찾는다. */
 const SESSION_TTL_MS = 30 * 864e5;
+/* 세션 파일(그리고 Postgres 사본)에는 토큰 원문이 아니라 SHA-256만 둔다.
+   DB를 읽을 수 있어도 그 값으로는 로그인할 수 없다. 예전 원문 키는 첫 사용 때·부팅 때 옮긴다(로그아웃되지 않는다). */
+const SESSION_KEY_PREFIX = 'sha256:';
+const MAX_SESSIONS_PER_USER = 10;
+const sessionKey = (token) => SESSION_KEY_PREFIX + createHash('sha256').update(String(token)).digest('hex');
+const isLegacySessionKey = (k) => !String(k).startsWith(SESSION_KEY_PREFIX);
+async function migrateSessionKeys() {
+  let moved = 0;
+  await updateJson('sessions', (sessions) => {
+    for (const k of Object.keys(sessions)) {
+      if (!isLegacySessionKey(k)) continue;
+      const hk = sessionKey(k);
+      if (!Object.hasOwn(sessions, hk)) sessions[hk] = sessions[k];
+      delete sessions[k];
+      moved++;
+    }
+  }, {});
+  if (moved) console.log(`[lilac] 세션 키 ${moved}건을 해시로 옮겼습니다`);
+}
 
 async function readSessions() {
   const raw = await readJson('sessions', {});
@@ -1309,9 +1497,15 @@ function bearerToken(req) {
 
 async function currentUser(req) {
   const token = bearerToken(req);
-  if (!token) return null;
+  if (!token || token.length > 200) return null;
   const sessions = await readSessions();
-  const s = sessions[token];
+  const hk = sessionKey(token);
+  let s = Object.hasOwn(sessions, hk) ? sessions[hk] : null;
+  // 예전 원문 키(해시 접두어가 없는 토큰만)를 찾으면 그 자리에서 해시 키로 옮긴다
+  if (!s && isLegacySessionKey(token) && Object.hasOwn(sessions, token)) {
+    s = sessions[token];
+    void updateJson('sessions', (all) => { if (Object.hasOwn(all, token)) { if (!Object.hasOwn(all, hk)) all[hk] = all[token]; delete all[token]; } }, {}).catch(() => {});
+  }
   if (!s?.userId) return null;
   const issuedAt = Date.parse(s.at);
   if (!Number.isFinite(issuedAt) || issuedAt > Date.now() || Date.now() - issuedAt > SESSION_TTL_MS) return null;
@@ -1327,7 +1521,10 @@ async function issueSession(userId) {
       const at = Date.parse(v?.at);
       if (!Number.isFinite(at) || now - at > SESSION_TTL_MS) delete sessions[k];
     }
-    sessions[token] = { userId, at: new Date().toISOString() };
+    // 한 계정의 동시 로그인은 최근 10개까지 — 가장 오래된 것부터 끊는다
+    const mine = Object.entries(sessions).filter(([, v]) => v?.userId === userId).sort((x, y) => Date.parse(x[1].at) - Date.parse(y[1].at));
+    for (const [k] of mine.slice(0, Math.max(0, mine.length - (MAX_SESSIONS_PER_USER - 1)))) delete sessions[k];
+    sessions[sessionKey(token)] = { userId, at: new Date().toISOString() };
   }, {});
   return token;
 }
@@ -1351,7 +1548,10 @@ const publicUser = (u) => u && ({
   paymentMethods: u.paymentMethods, addresses: u.addresses,
 });
 
-app.post('/api/auth/signup', async (req, res) => withLock('file:users', async () => {
+/* 가입: IP당 1시간 5계정, 전체 1시간 100계정 (만든 계정 수 기준) */
+const signupPerIp = makeWindowLimiter({ windowMs: 60 * 60_000, max: 5 });
+const signupGlobal = makeWindowLimiter({ windowMs: 60 * 60_000, max: Number(process.env.LILAC_SIGNUP_GLOBAL_PER_HOUR) || 100, cap: 1 });
+app.post('/api/auth/signup', async (req, res) => {
   const { password } = req.body || {};
   const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
   const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
@@ -1366,12 +1566,18 @@ app.post('/api/auth/signup', async (req, res) => withLock('file:users', async ()
   if (String(password).length < 8) {
     return res.status(400).json({ error: '비밀번호는 8자 이상이어야 합니다', code: 'WEAK_PASSWORD' });
   }
+  const ip = clientIp(req);
+  const wait = Math.max(signupPerIp.check(ip), signupGlobal.check('all'));
+  if (wait) return tooMany(res, wait, '가입 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요');
+  // 느린 해시는 잠금 밖에서 — 가입 하나가 다른 가입·로그인 변경을 줄 세우지 않게
+  const pw = await hashPassword(password);
+  return withLock('file:users', async () => {
   const users = await readJson('users', []);
   if (users.some((u) => u.email.toLowerCase() === String(email).toLowerCase())) {
     return res.status(409).json({ error: '이미 가입된 이메일입니다', code: 'CONFLICT' });
   }
   const user = {
-    id: randomUUID(), email, name, pw: await hashPassword(password),
+    id: randomUUID(), email, name, pw,
     language: 'ko', createdAt: new Date().toISOString(),
     plan: { tier: 'free', name: 'Free', renewsAt: null },
     credits: DEMO_BILLING ? 5000 : 0, // 실제 결제 연동 전에는 무상 잔액을 발급하지 않는다
@@ -1379,9 +1585,11 @@ app.post('/api/auth/signup', async (req, res) => withLock('file:users', async ()
   };
   users.push(user);
   await writeJson('users', users);
+  signupPerIp.add(ip); signupGlobal.add('all');
   const token = await issueSession(user.id);
   res.json({ token, user: publicUser(user) });
-}));
+  });
+});
 app.post('/api/auth/login', async (req, res) => {
   const { email, password } = req.body || {};
   if (typeof email !== 'string' || typeof password !== 'string' || email.length > 254 || password.length > 256) return res.status(400).json({ error: '입력 형식을 확인해 주세요', code: 'INVALID_INPUT' });
@@ -1397,7 +1605,7 @@ app.post('/api/auth/login', async (req, res) => {
 
   const users = await readJson('users', []);
   const user = users.find((u) => u.email.toLowerCase() === String(email || '').trim().toLowerCase());
-  const ok = user ? await verifyPassword(password || '', user.pw) : false;
+  const ok = user ? await verifyPassword(password || '', user.pw) : (await verifyPassword(password || '', await dummyHash()), false);
 
   if (!ok) {
     noteAuthFail(key);
@@ -1415,7 +1623,7 @@ app.post('/api/auth/login', async (req, res) => {
       if (u) u.pw = upgraded;
       return list;
     }, []);
-    console.log(`[lilac] 비밀번호 해시 이관: ${user.email}`);
+    console.log(`[lilac] 비밀번호 해시 이관: ${user.id}`);
   }
 
   const token = await issueSession(user.id);
@@ -1425,7 +1633,7 @@ app.post('/api/auth/logout', async (req, res) => {
   // 해당 토큰만 파기한다. 예전처럼 세션 파일을 통째로 비우면 다른 사람도 같이 로그아웃됐다.
   const token = bearerToken(req);
   if (token) {
-    await updateJson('sessions', (sessions) => { delete sessions[token]; }, {});
+    await updateJson('sessions', (sessions) => { delete sessions[sessionKey(token)]; if (isLegacySessionKey(token)) delete sessions[token]; }, {});
   }
   res.json({ ok: true });
 });
@@ -1462,7 +1670,8 @@ app.post('/api/me/password', requireUser(async (req, res) => withLock('file:user
   u.pw = await hashPassword(next);
   await writeJson('users', users);
   const keep = bearerToken(req);
-  await updateJson('sessions', (sessions) => { for (const [k, v] of Object.entries(sessions)) if (v?.userId === u.id && k !== keep) delete sessions[k]; }, {});
+  const keepKeys = new Set([sessionKey(keep), keep]);
+  await updateJson('sessions', (sessions) => { for (const [k, v] of Object.entries(sessions)) if (v?.userId === u.id && !keepKeys.has(k)) delete sessions[k]; }, {});
   res.json({ ok: true });
 })));
 
@@ -1481,6 +1690,8 @@ app.delete('/api/me', requireUser(async (req, res) => withLock('file:users', asy
   await writeJson('users', users.filter((x) => x.id !== u.id));
   await updateJson('sessions', (sessions) => { for (const [k, v] of Object.entries(sessions)) if (v?.userId === u.id) delete sessions[k]; }, {});
   if (/^[0-9a-f-]{36}$/i.test(u.id)) await rm(path.join(DB_DIR, 'user', u.id), { recursive: true, force: true });
+  // 추천·좋아요 등 커뮤니티 기록에 남은 사용자 ID를 지운다(커뮤니티 모듈이 지원할 때)
+  try { await community.purgeUser?.(u.id); } catch (e) { console.warn('[lilac] 탈퇴 사용자 커뮤니티 정리 실패:', e?.message || e); }
   res.json({ ok: true });
 })));
 
@@ -1492,14 +1703,28 @@ app.delete('/api/me', requireUser(async (req, res) => withLock('file:users', asy
 app.get('/api/oshi', requireUser(async (req, res) =>
   res.json(await readJson(userPath(req.user.id, 'oshi'), []))));
 
+/* 사용자 보관함 항목은 작은 스칼라 필드만, 개수에도 상한을 둔다(무료 DB 0.5GB를 한 계정이 채우지 못하게) */
+function cleanTrack(t) {
+  const out = {};
+  if (!t || typeof t !== 'object' || Array.isArray(t)) return null;
+  for (const [k, v] of Object.entries(t).slice(0, 24)) {
+    if (!/^[A-Za-z][A-Za-z0-9_]{0,30}$/.test(k)) continue;
+    if (typeof v === 'string') out[k] = v.slice(0, 1000);
+    else if ((typeof v === 'number' && Number.isFinite(v)) || typeof v === 'boolean') out[k] = v;
+  }
+  return typeof out.title === 'string' && out.title ? out : null;
+}
+const LIST_CAPS = { oshi: 500, likes: 2000, playlists: 50, playlistTracks: 500 };
 app.post('/api/oshi', requireUser(async (req, res) => {
   const { artistId, name } = req.body || {};
+  if (typeof artistId !== 'string' || !artistId || artistId.length > 160 || (name != null && typeof name !== 'string')) return res.status(400).json({ error: 'artistId required', code: 'INVALID_INPUT' });
   if (!artistId) return res.status(400).json({ error: 'artistId required', code: 'INVALID_INPUT' });
   const key = userPath(req.user.id, 'oshi');
   const list = await readJson(key, []);
   const i = list.findIndex((o) => o.artistId === artistId);
   if (i >= 0) list.splice(i, 1);
-  else list.push({ artistId, name, at: new Date().toISOString() });
+  else if (list.length >= LIST_CAPS.oshi) return res.status(400).json({ error: '팔로우는 500개까지 할 수 있습니다', code: 'LIMIT_REACHED' });
+  else list.push({ artistId, name: typeof name === 'string' ? name.slice(0, 120) : undefined, at: new Date().toISOString() });
   await writeJson(key, list);
   res.json(list);
 }));
@@ -1509,7 +1734,7 @@ app.get('/api/likes', requireUser(async (req, res) =>
   res.json(await readJson(userPath(req.user.id, 'likes'), []))));
 
 app.post('/api/likes', requireUser(async (req, res) => {
-  const t = req.body?.track;
+  const t = cleanTrack(req.body?.track);
   if (!t?.title) return res.status(400).json({ error: 'track required', code: 'INVALID_INPUT' });
   const key = userPath(req.user.id, 'likes');
   const list = await readJson(key, []);
@@ -1517,6 +1742,7 @@ app.post('/api/likes', requireUser(async (req, res) => {
   const i = list.findIndex((x) => x.key === k);
   if (i >= 0) list.splice(i, 1);
   else list.unshift({ key: k, ...t, likedAt: new Date().toISOString() });
+  list.length = Math.min(list.length, LIST_CAPS.likes);
   await writeJson(key, list);
   res.json(list);
 }));
@@ -1526,7 +1752,7 @@ app.get('/api/history', requireUser(async (req, res) =>
   res.json(await readJson(userPath(req.user.id, 'history'), []))));
 
 app.post('/api/history', requireUser(async (req, res) => {
-  const t = req.body?.track;
+  const t = cleanTrack(req.body?.track);
   if (!t?.title) return res.status(400).json({ error: 'track required', code: 'INVALID_INPUT' });
   const key = userPath(req.user.id, 'history');
   let list = await readJson(key, []);
@@ -1544,6 +1770,7 @@ app.get('/api/playlists', requireUser(async (req, res) =>
 
 app.post('/api/playlists', requireUser(async (req, res) => {
   const list = await readJson(plKey(req), []);
+  if (list.length >= LIST_CAPS.playlists) return res.status(400).json({ error: '플레이리스트는 50개까지 만들 수 있습니다', code: 'LIMIT_REACHED' });
   const pl = {
     id: randomUUID().slice(0, 8),
     name: String(req.body?.name || '새 플레이리스트').slice(0, 60),
@@ -1558,8 +1785,9 @@ app.post('/api/playlists/:id/tracks', requireUser(async (req, res) => {
   const list = await readJson(plKey(req), []);
   const pl = list.find((p) => p.id === req.params.id);
   if (!pl) return res.status(404).json({ error: 'playlist not found', code: 'NOT_FOUND' });
-  const t = req.body?.track;
+  const t = cleanTrack(req.body?.track);
   if (!t?.title) return res.status(400).json({ error: 'track required', code: 'INVALID_INPUT' });
+  if (pl.tracks.length >= LIST_CAPS.playlistTracks) return res.status(400).json({ error: '한 플레이리스트에는 500곡까지 담을 수 있습니다', code: 'LIMIT_REACHED' });
   pl.tracks.push({ ...t, addedAt: new Date().toISOString() });
   await writeJson(plKey(req), list);
   res.json(pl);
@@ -1589,7 +1817,8 @@ app.put('/api/playlists/:id/tracks', requireUser(async (req, res) => {
   const pl = list.find((p) => p.id === req.params.id);
   if (!pl) return res.status(404).json({ error: 'playlist not found', code: 'NOT_FOUND' });
   if (!Array.isArray(req.body?.tracks)) return res.status(400).json({ error: 'tracks array required', code: 'INVALID_INPUT' });
-  pl.tracks = req.body.tracks;
+  if (req.body.tracks.length > LIST_CAPS.playlistTracks) return res.status(400).json({ error: '한 플레이리스트에는 500곡까지 담을 수 있습니다', code: 'LIMIT_REACHED' });
+  pl.tracks = req.body.tracks.map(cleanTrack).filter(Boolean);
   await writeJson(plKey(req), list);
   res.json(pl);
 }));
@@ -2044,7 +2273,7 @@ app.get('/api/store/releases', async (req, res) => {
   const total = list.length;
   const limit = Math.min(Math.max(Number(req.query.limit) || 24, 1), 200);
   const offset = Math.max(Number(req.query.offset) || 0, 0);
-  const imageCatalog = await readJson('catalog', {artists:{}});
+  const imageCatalog = await readCatalog();
   const page = list.slice(offset, offset + limit).map(r => withReleaseImages(r,{catalog:imageCatalog}));
 
   res.json({
@@ -2072,7 +2301,7 @@ app.get('/api/store/releases', async (req, res) => {
 app.get('/api/store/releases/:id', async (req, res) => {
   const list = await readJson(RELEASE_COLLECTION, []);
   const rawRelease = list.find((r) => r.id === req.params.id);
-  const release = rawRelease ? withReleaseImages(rawRelease,{catalog:await readJson('catalog',{artists:{}})}) : null;
+  const release = rawRelease ? withReleaseImages(rawRelease,{catalog:await readCatalog()}) : null;
   if (!release) return res.status(404).json({ error: '릴리스를 찾을 수 없습니다', code: 'NOT_FOUND' });
 
   const user = await currentUser(req);
@@ -2252,6 +2481,8 @@ async function groupBuysWithState() {
   });
 }
 
+/* 참여자 목록(사용자 ID)은 공개하지 않는다 */
+const publicGroupBuy = (g, user) => { if (!g) return g; const { participants = [], ...pub } = g; return { ...pub, mine: !!user && participants.some((p) => p.userId === user.id) }; };
 app.get('/api/groupbuys', async (req, res) => {
   const user = await currentUser(req);
   const plan = planOf(user?.plan?.tier);
@@ -2260,8 +2491,11 @@ app.get('/api/groupbuys', async (req, res) => {
     // 선행 참여 — 멤버십 등급에 따라 오픈 시각이 당겨진다
     const opensAt = new Date(g.opensAt).getTime();
     const myOpensAt = opensAt - plan.groupBuyEarlyMin * 60_000;
+    const { participants = [], ...pub } = g;
     return {
-      ...g,
+      ...pub,
+      // 참여자 목록(사용자 ID)은 공개하지 않는다. 내가 참여했는지만 알려 준다.
+      mine: !!user && participants.some((p) => p.userId === user.id),
       openForMe: now >= myOpensAt,
       myOpensAt: new Date(myOpensAt).toISOString(),
       earlyAccessMin: plan.groupBuyEarlyMin,
@@ -2306,7 +2540,7 @@ app.post('/api/groupbuys/:id/join', requireUser(async (req, res) => {
   }
   // g 는 updateJson 클로저 안의 지역 변수라 여기선 보이지 않는다.
   // (리팩터링 때 이걸 놓쳐 서버가 ReferenceError 로 죽었다 — node --check 로는 안 잡힌다)
-  const state = (await groupBuysWithState()).find((x) => x.id === req.params.id);
+  const state = publicGroupBuy((await groupBuysWithState()).find((x) => x.id === req.params.id), req.user);
   res.json({ groupBuy: state });
 }));
 
@@ -2319,7 +2553,7 @@ app.post('/api/groupbuys/:id/leave', requireUser(async (req, res) => {
     return list;
   }, []);
   if (missing) return res.status(404).json({ error: '공동구매를 찾을 수 없습니다', code: 'NOT_FOUND' });
-  const state = (await groupBuysWithState()).find((x) => x.id === req.params.id);
+  const state = publicGroupBuy((await groupBuysWithState()).find((x) => x.id === req.params.id), req.user);
   res.json({ groupBuy: state });
 }));
 
@@ -2584,7 +2818,7 @@ async function migrateLegacyUserData() {
   const legacySession = path.join(DB_DIR, 'user', 'session.json');
   await rename(legacySession, legacySession + '.bak').catch(() => {});
 
-  if (moved) console.log(`[lilac] 사용자 데이터 ${moved}건을 ${seed.email} 계정으로 이관했습니다`);
+  if (moved) console.log(`[lilac] 사용자 데이터 ${moved}건을 기존 계정으로 이관했습니다`);
 }
 
 /* 공동구매 시드 — 릴리스(실데이터) 기준.
@@ -2728,8 +2962,8 @@ app.get('/api/fandom/mechanics', (_req, res) => res.json({ mechanics: MECHANICS 
    로컬에서만 받는다. 여러 인스턴스가 남았을 때 스스로 물러나게 하는 수단이다.
    (환경에 따라 kill 이 막혀 있어 외부에서 정리할 방법이 없을 수 있다) */
 app.post('/api/admin/shutdown', (req, res) => {
-  const ip = req.ip || req.socket?.remoteAddress || '';
-  if (!/^(::1|::ffff:127\.0\.0\.1|127\.0\.0\.1)$/.test(ip)) {
+  const ip = req.socket?.remoteAddress || '';
+  if (!LOOPBACK_RE.test(ip)) {
     return res.status(403).json({ error: 'local only', code: 'FORBIDDEN' });
   }
   res.once('finish', () => { void shutdown('admin'); });
@@ -2737,7 +2971,7 @@ app.post('/api/admin/shutdown', (req, res) => {
 });
 
 /* 실시간 팬덤 정보 — 공연·티켓·뉴스·굿즈·아티스트 (backend/lib/live) */
-const live = createLiveService({ dbDir: DB_DIR, readJson, writeJson, rosterLock: () => acquireSyncLock(DB_DIR, 'artist-roster', { ttlMs: 30 * 60 * 1000 }), getCharts: loadCharts });
+const live = createLiveService({ dbDir: DB_DIR, readJson, writeJson, readCatalog, rosterLock: () => acquireSyncLock(DB_DIR, 'artist-roster', { ttlMs: 30 * 60 * 1000 }), getCharts: loadCharts });
 live.register(app);
 const community = createCommunity({
   dbDir: DB_DIR, readJson, writeJson, withLock, currentUser,
@@ -2755,6 +2989,7 @@ app.use('/api', (req, res) => {
 app.use((err, _req, res, _next) => {
   // JSON 파싱 실패(잘못된 본문)를 500 으로 흘려보내면 원인을 못 찾는다
   if (err?.type === 'entity.too.large') return res.status(413).json({ error: '요청 본문이 너무 큽니다', code: 'PAYLOAD_TOO_LARGE' });
+  if (err?.type === 'encoding.unsupported') return res.status(415).json({ error: '압축된 본문은 받지 않습니다', code: 'UNSUPPORTED_ENCODING' });
   if (err?.type === 'entity.parse.failed') {
     return res.status(400).json({ error: '잘못된 JSON 본문입니다', code: 'INVALID_JSON' });
   }
@@ -2763,6 +2998,7 @@ app.use((err, _req, res, _next) => {
 });
 
 const server = app.listen(PORT, () => { void runBackground(async () => {
+  await migrateSessionKeys().catch((e) => console.warn('[lilac] 세션 키 이관 실패:', e?.message || e));
   console.log(`[lilac] backend v0.3 on http://localhost:${PORT}`);
   // Isolated regression tests must never launch collectors or migrate production data.
   if (process.env.LILAC_DISABLE_BACKGROUND === '1') return;
@@ -2869,5 +3105,9 @@ function shutdown(reason) {
   });
   return shutdownPromise;
 }
+/* 느린 헤더·본문으로 연결을 붙잡는 공격(slowloris) 방지. requestTimeout 은 요청 수신까지만 재므로 SSE 응답에는 영향이 없다. */
+server.headersTimeout = 15_000;
+server.requestTimeout = 30_000;
+server.keepAliveTimeout = 65_000;
 process.on('SIGTERM', () => { void shutdown('SIGTERM'); });
 process.on('SIGINT', () => { void shutdown('SIGINT'); });

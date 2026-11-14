@@ -11,6 +11,7 @@ on:
       - "package-lock.json"
       - "render.yaml"
   workflow_dispatch:
+permissions: {}
 concurrency:
   group: deploy-backend
   cancel-in-progress: true

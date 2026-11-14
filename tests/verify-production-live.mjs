@@ -177,7 +177,7 @@ try {
     await revalidate('stale', async () => { throw Error('HTTP 503'); });
     const v = await cached('stale', 60000, async () => ({ items: [] }));
     assert.equal(v.cache.state, 'stale'); assert.equal(v.items[0].id, 'old');
-    assert.equal(v.cache.updatedAt, new Date(initial.at).toISOString()); assert.equal(v.cache.lastError, 'HTTP 503');
+    assert.equal(v.cache.updatedAt, new Date(initial.at).toISOString()); assert.equal(v.cache.lastError, 'upstream_unavailable', 'public cache state hides raw upstream error text');
   });
   await test('Transient failures retry before the ordinary six-hour TTL', async () => {
     let called = false;
@@ -252,7 +252,7 @@ try {
       await routes.get('/api/live/admin/refresh-fc')({ ip: '127.0.0.1', query: { ids: id } }, { json() {}, status() { return this; } });
       let pk;
       for (let i = 0; i < 100; i++) { pk = await peek('fc-' + id); if (pk.cache.lastError) break; await new Promise(r => setTimeout(r, 30)); }
-      assert.equal(pk.fc.found, true); assert.match(pk.cache.lastError, /503/); assert.equal(pk.cache.state, 'stale');
+      assert.equal(pk.fc.found, true); assert.equal(pk.cache.lastError, 'upstream_unavailable'); assert.equal(pk.cache.state, 'stale');
     } finally { globalThis.fetch = originalFetch; service?.dispose(); service = null; }
   });
   await test('Fanclub list does not resurrect rejected clubs via roster community links; stale evidence survives', async () => {

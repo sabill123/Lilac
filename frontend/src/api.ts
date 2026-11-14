@@ -74,7 +74,7 @@ export const setToken = (t: string | null) => {
   // 쿠키에도 심는다. 헤더를 못 붙이는 경로(문서 이동 등)를 위한 폴백이다.
   try {
     document.cookie = t
-      ? `lilac_token=${encodeURIComponent(t)}; path=/; max-age=${30 * 864e2}; samesite=lax`
+      ? `lilac_token=${encodeURIComponent(t)}; path=/; max-age=${30 * 864e2}; samesite=lax${location.protocol === 'https:' ? '; secure' : ''}`
       : 'lilac_token=; path=/; max-age=0';
   } catch { /* noop */ }
 };
@@ -191,5 +191,11 @@ export const artUrl = (t: { artwork?: string } | null, size = 400) => {
 // 세션 상태 (모듈 전역)
 export let me: User | null = null;
 export async function refreshMe() { me = (await api('/api/me').catch(() => ({ user: null }))).user; return me; }
-export const esc = (s: string) => String(s ?? '').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+export const esc = (s: string) => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+/* style="background-image:url(...)" 용: http(s) 이미지 주소만, CSS 구문을 깨는 문자는 퍼센트 인코딩 */
+export const cssUrl = (s: string | null | undefined) => {
+  const v = String(s ?? '');
+  if (!/^https?:\/\//i.test(v) || /[\u0000-\u001f\u007f]/.test(v)) return 'none';
+  return `url("${v.replace(/["'()\\\s<>]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'))}")`;
+};
 export const icon = (id: string, cls = 'ic') => `<svg class="${cls}"><use href="#${id}"/></svg>`;

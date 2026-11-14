@@ -29,7 +29,7 @@ ok('항목이 늘면 알림 한 번 + added=2', events.length === 2 && events[1]
 
 await revalidate(key, async () => { throw new Error('HTTP 503'); });
 const r = await cached(key, 60e3, async () => v1);
-ok('수집 실패는 이전 값 유지 + 알림 없음', events.length === 2 && r.items.length === 3 && r.cache.lastError === 'HTTP 503', JSON.stringify({ n: events.length, items: r.items.length, err: r.cache.lastError }));
+ok('수집 실패는 이전 값 유지 + 알림 없음', events.length === 2 && r.items.length === 3 && r.cache.lastError === 'upstream_unavailable', JSON.stringify({ n: events.length, items: r.items.length, err: r.cache.lastError }));
 
 await revalidate(key, async () => ({ items: [], sources: [{ provider: 't', ok: false, error: 'timeout' }] }));
 const r2 = await cached(key, 60e3, async () => v1);

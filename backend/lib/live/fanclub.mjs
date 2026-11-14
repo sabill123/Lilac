@@ -14,15 +14,16 @@ import { weverseKind } from './membership-policy.mjs';
  *      선행 이름(OFFICIAL FAN CLUB「…」全会員先行, VAWS（海外在住）先行…), 접수 기간, 신청 조건, 해외 거주자 여부, 공연 일정을 뽑는다
  * 모든 값에 원문 URL을 남긴다. 추출하지 못한 값은 null — 추측하지 않는다.
  */
-import { fetchText, fetchViaCurl, halfwidth } from './http.mjs';
+import { fetchText, fetchViaCurl, halfwidth, boundHtml, stripElements } from './http.mjs';
+const SCRIPT_ONLY = new Set(['script']);
+const notNextData = (_n, attrs) => !attrs.startsWith(' id="__NEXT_DATA__"');
 import { fanclubEvidence } from './fc-evidence.mjs';
 
 /* 팬클럽 화면은 일본어로 받는다 — 파서가 일본어 표기(年会費·入会金)를 읽고, 한국어로 바뀐 화면(bmsg.shop/ko-kr)은 요금 표기가 달라진다 */
 const fetchJa = (u, o = {}) => fetchText(u, { ...o, headers: { 'Accept-Language': 'ja,en;q=0.8', ...(o.headers || {}) } });
 
-const text = (html) => String(html || '')
-  .replace(/<!--[\s\S]*?-->/g, ' ') // 주석 처리된(화면에 안 보이는) 옛 요금·문구는 읽지 않는다
-  .replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<noscript[\s\S]*?<\/noscript>/g, ' ')
+/* 주석 처리된(화면에 안 보이는) 옛 요금·문구는 읽지 않는다. 길이 상한 + 선형 처리(ReDoS 방지) */
+const text = (html) => stripElements(boundHtml(html), { names: new Set(['script', 'style', 'noscript']), comments: true })
   .replace(/\r?\n/g, ' ') // HTML 원문의 줄바꿈은 공백이다(태그로만 줄을 나눈다)
   .replace(/<br\s*\/?>/gi, '\n')
   .replace(/<\/(p|div|li|tr|h\d|dt|dd|th|td|section|article|header|footer)>/gi, '\n')
@@ -194,7 +195,7 @@ export function parseWeverseShop(html, pageUrl) {
 }
 /* 상품 화면 注意事項의 판매 대상 문장(원문 그대로)과 같은 화면의 판매자 표기(商号名·所在地). 국적·거주 판정은 하지 않는다 */
 export function parseWeverseSalesPolicy(html, url) {
-  const t = String(html || "").replace(/<script(?! id="__NEXT_DATA__")[\s\S]*?<\/script>/g, " ").replace(/\\n/g, " ");
+  const t = stripElements(boundHtml(html), { names: SCRIPT_ONLY, when: notNextData }).replace(/\\n/g, " ");
   const m = t.match(/当該商品は、販売者が属する国・地域にお住いのお客様に販売されます。/);
   if (!m) return null;
   const dd = (label) => { const x = t.match(new RegExp(label + "</dt>\\s*<dd[^>]*>([^<]{2,200})</dd>")); return x ? x[1].trim() : null; };
@@ -236,7 +237,7 @@ export async function weverseShopFacts(url) {
   let salesPolicy = null;
   try {
     const ph = await fetchJa(pick.url, { timeout: 10000, retries: 0, headers: { 'Accept-Language': 'ja' } });
-    const txt = ph.replace(/<script(?! id="__NEXT_DATA__")[\s\S]*?<\/script>/g, ' ').replace(/\\n/g, ' ');
+    const txt = stripElements(boundHtml(ph), { names: SCRIPT_ONLY, when: notNextData }).replace(/\\n/g, ' ');
     const pm = txt.match(/有効期限[：:]\s*(入会日から\s*\d+\s*日)|(入会日より\s*\d+\s*日)/);
     period = pm ? (pm[1] || pm[2]).replace(/\s+/g, '') : null;
     jpAddress = /日本国内の住所をお持ちの方のみ/.test(txt);
@@ -766,7 +767,7 @@ export async function searchFanclub(names, { officialHost = null, origin = 'jp',
       try {
         /* 일본어로 받는다 — 한국어 화면(팔로우하기 같은 UI 글자)을 한국 쪽 단서로 착각하지 않게 */
         const page = await readPage(c.u, { timeout: 9000, retries: 0, headers: { 'Accept-Language': 'ja' } });
-        const body = page.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, ' ');
+        const body = stripElements(boundHtml(page), { names: new Set(['script', 'style']) });
         // 검증: 아티스트 이름이 있고, 가입·회비 말이 있는 페이지만
         /* 로마자 이름은 단어 경계로(IU 가 NiziU 에 걸리지 않게) */
         const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

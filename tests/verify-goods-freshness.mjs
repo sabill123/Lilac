@@ -117,7 +117,7 @@ const OPTS = { budgetMs: 2000, maxStaleMs: DAY, staleWaitMs: 300 };
   await revalidate('t-verystale-fail', async () => ({ items: [{ id: 'old' }], sources: [{ store: 'x', ok: true }] }));
   shiftClock(21 * DAY);
   const r = await cached('t-verystale-fail', 30 * 60e3, async () => { throw new Error('upstream down'); }, OPTS);
-  ok('3주 묵은 값 + 원천 실패 → 이전 값, state stale + lastError', r.items[0]?.id === 'old' && r.cache.state === 'stale' && /upstream down/.test(r.cache.lastError || ''), JSON.stringify(r.cache));
+  ok('3주 묵은 값 + 원천 실패 → 이전 값, state stale + lastError', r.items[0]?.id === 'old' && r.cache.state === 'stale' && r.cache.lastError === 'upstream_unavailable', JSON.stringify(r.cache));
   resetClock();
 }
 {

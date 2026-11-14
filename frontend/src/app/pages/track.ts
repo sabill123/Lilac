@@ -51,7 +51,12 @@ export async function renderSharedConcert(root: HTMLElement, alive: () => boolea
   const r = key ? await api(`/api/social/t/${encodeURIComponent(key)}`).catch(() => null) : null;
   if (!alive()) return;
   if (!r || r.kind !== 'concert') { root.innerHTML = `<div class="page"><p class="cm-empty big">${ct('ev.missing')}</p><a class="btn btn-line" href="#/concerts">${esc(t('nav.concerts'))}</a></div>`; return; }
-  const c = { ...r.snap, id: r.snap.id || `shared-${r.key}`, url: r.ref } as Concert;
+  /* 공유 스냅샷은 사용자가 처음 저장한 값이다. 실제 공연 id 를 빌려 다른 공연 화면을 덮어쓰지 못하게 항상 공유 전용 id 를 쓰고,
+     서버가 예매처 주소로 확인하지 못한 링크는 예매처 이름 없이 '외부 원문'으로만 연다. */
+  const snap = { ...(r.snap || {}) } as Record<string, unknown>;
+  delete snap.id; delete snap.url; delete snap.fanclub;
+  if (!r.verified) { delete snap.provider; delete snap.providerLabel; }
+  const c = { ...snap, id: `shared-${r.key}`, url: r.ref, provider: r.verified ? snap.provider : 'external' } as Concert;
   concertRegistry.set(c.id, c);
   openConcert(c.id, { replace: true });
 }

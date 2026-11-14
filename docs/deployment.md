@@ -27,3 +27,14 @@
 
 - 실제 결제·환불, 이메일 인증, 비밀번호 재설정은 구현되지 않았다(결제 API는 503으로 막혀 있음).
 - 커스텀 도메인, 모니터링 알림, Postgres 백업 복구 연습, 이미지·음원 권리 검토.
+
+## 보안 설정 (2026-11-14)
+
+- **요청 제한(백엔드 메모리 안, 단일 인스턴스 기준)**: 로그인 10/분·IP, 가입 시도 20/분·IP와 만든 계정 5/시간·IP·전체 100/시간, 문의 3/10분·IP, AI 20/분·IP와 사용자당 10/일. 전체 API 120/분·IP(이미지 프록시 600/분), 외부 사이트를 부르는 경로 30/분·IP + 동시 6개(대기 24개·8초, 넘치면 503). SSE 연결 전체 300·IP당 3. IPv6는 /64 단위로 센다. 값은 `LILAC_API_RATE_PER_MIN`, `LILAC_OUTBOUND_RATE_PER_MIN`, `LILAC_OUTBOUND_CONCURRENCY`, `LILAC_LOGIN_GLOBAL_FAILS`, `LILAC_SIGNUP_GLOBAL_PER_HOUR`로 조정한다.
+- **로그인 대입 방어**: IP+이메일 10분 8회, 이메일 하나에 IP와 무관하게 1시간 20회, 전체 10분 300회 실패면 잠시 모든 로그인을 막는다. 없는 계정도 가짜 해시를 검증해 응답 시간이 같다.
+- **세션**: 파일·Postgres에는 토큰의 SHA-256만 저장한다(`sha256:` 접두어). 예전 원문 키는 부팅 때와 첫 사용 때 옮겨 사용자가 로그아웃되지 않는다. 계정당 최근 10개 로그인만 유지한다.
+- **본문 크기**: 기본 64kb, 플레이리스트 256kb, 갤러리 글쓰기 8mb(로그인 토큰을 먼저 확인한 뒤에만 읽음). 압축 본문(gzip)은 415로 거절한다.
+- **응답 헤더(API)**: `X-Frame-Options: DENY`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, HSTS 1년, nosniff. `/api/health`는 메모리 사용량을 더 이상 내보내지 않는다. 서버 타임아웃: 헤더 15초, 요청 수신 30초(SSE 응답은 영향 없음).
+- **원본 잠금(`LILAC_EDGE_SECRET`, 선택)**: Render 주소가 공개돼 있어 직접 호출하면 `X-Forwarded-For`를 위조해 IP 제한을 우회할 수 있다. 이 값을 설정하면 `x-lilac-edge` 헤더가 같은 요청만 받는다(`/api/health` 제외). Vercel의 단순 rewrite는 요청 헤더를 붙일 수 없으므로, 먼저 Vercel Edge Middleware(또는 함수 프록시)에서 같은 값을 붙이도록 배포한 **다음에** Render에 설정해야 한다. 순서를 거꾸로 하면 모든 API가 403이 된다. 설정 전에는 운영에서 경고를 한 번 남긴다.
+- **신뢰 프록시 홉 수**: `LILAC_TRUST_PROXY=2`가 실제 경로(Vercel → Render)와 맞는지 배포 후 확인한다. 틀리면 모든 사용자가 같은 IP로 세어져 IP 제한이 서로를 막는다.
+- **메모리**: Render 시작 명령은 `node --max-old-space-size=384`로 힙을 묶어 512MB 컨테이너 한도 전에 GC가 돈다.

@@ -9,7 +9,7 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { Readable } from 'node:stream';
 import { isPublicAddress } from './image-proxy.mjs';
-import { UA, unescapeHtml } from './http.mjs';
+import { UA, unescapeHtml, stripElements, elementsOf } from './http.mjs';
 
 const MAX_BYTES = 1024 * 1024, TOTAL_MS = 12000;
 const BAD_KEY = /password|passwd|secret|token|session|auth|credential|signature|api.?key|code|ticket|email|phone|address|access.?key/i;
@@ -141,10 +141,14 @@ const GLOSSARY = [
 function category(text) { return GLOSSARY.find(([, re]) => re.test(text))?.[0] || 'other'; }
 function translation(key, locale) { const row = GLOSSARY.find(([k]) => k === key); return row ? row[locale === 'ja' ? 3 : 2] : null; }
 function allowedText(text) { return text && !SECRET_TEXT.test(text) && !/[?&](?:token|password|secret|code|session|email|signature)=/i.test(text); }
+/* 선형 처리(ReDoS 방지): 게으른 역참조 정규식 대신 앞으로만 훑는다 */
+const NONVISIBLE = new Set(['script', 'style', 'noscript', 'template']);
+const hiddenAttr = (re) => (_n, a) => re.test(a + '>');
+const HIDDEN_OR_INERT = hiddenAttr(/\s(?:hidden|inert)(?:\s|=|>)|aria-hidden\s*=\s*["']true["']/i);
+const HIDDEN_ONLY = hiddenAttr(/\shidden(?:\s|=|>)|aria-hidden\s*=\s*["']true["']/i);
 function visible(html) {
-  return html.replace(/<!--[\s\S]*?-->|<(script|style|noscript|template)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
-    .replace(/<textarea\b[^>]*>[\s\S]*?<\/textarea\s*>|<input\b[^>]*>/gi, '')
-    .replace(/<([a-z][\w:-]*)\b[^>]*(?:\s(?:hidden|inert)(?:\s|=|>)|aria-hidden\s*=\s*["']true["'])[^>]*>[\s\S]*?<\/\1\s*>/gi, '');
+  const base = stripElements(stripElements(html, { names: NONVISIBLE, comments: true, replacement: '' }), { names: new Set(['textarea']), replacement: '' }).replace(/<input\b[^>]*>/gi, '');
+  return stripElements(base, { when: HIDDEN_OR_INERT, replacement: '' });
 }
 function parsePage(html, sourceUrl, fetchedAt, locale) {
   const evidence = [], fields = [], images = [], guides = [];
@@ -179,21 +183,20 @@ function parsePage(html, sourceUrl, fetchedAt, locale) {
     } catch { /* Invalid JSON-LD is not evidence. */ }
   }
   // Prefer the document's main content; newsletter/header fields are not signup requirements.
-  const mainHtml = html.match(/<main\b[^>]*>([\s\S]*?)<\/main\s*>/i)?.[1] || html;
-  const contentHtml = mainHtml.replace(/<(head|nav|header|footer)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '');
+  const mainHtml = elementsOf(html, new Set(['main']))[0]?.[3] || html;
+  const contentHtml = stripElements(mainHtml, { names: new Set(['head', 'nav', 'header', 'footer']), replacement: '' });
   const publicHtml = visible(contentHtml);
   for (const [i, m] of [...publicHtml.matchAll(/<img\b([^>]*)>/gi)].entries()) {
     const a = attrs(m[1]);
     if (/product|商品|goods|グッズ|album|앨범|상품/i.test([a.class, a.alt, a.itemprop].join(' '))) image(a.src || a['data-src'], 'img', i, a.alt);
   }
   const labels = new Map();
-  for (const m of publicHtml.matchAll(/<label\b([^>]*)>([\s\S]*?)<\/label>/gi)) {
+  for (const m of elementsOf(publicHtml, new Set(['label'])).map((x) => [x[0], x[2], x[3]])) {
     const a = attrs(m[1]); if (a.for) labels.set(a.for, bounded(m[2], 220));
   }
   // Use original controls, but remove complete hidden/inert containers first.
-  const controlsHtml = contentHtml.replace(/<!--[\s\S]*?-->|<(script|style|noscript|template)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
-    .replace(/<([a-z][\w:-]*)\b[^>]*(?:\shidden(?:\s|=|>)|aria-hidden\s*=\s*["']true["'])[^>]*>[\s\S]*?<\/\1\s*>/gi, '');
-  for (const [i, m] of [...controlsHtml.matchAll(/<(input|select|textarea)\b([^>]*)(?:>([\s\S]*?)<\/\1\s*>|\/?>)/gi)].entries()) {
+  const controlsHtml = stripElements(stripElements(contentHtml, { names: NONVISIBLE, comments: true, replacement: '' }), { when: HIDDEN_ONLY, replacement: '' });
+  for (const [i, m] of elementsOf(controlsHtml, new Set(['input', 'select', 'textarea']), { voids: new Set(['input']), selfIfUnclosed: true }).entries()) {
     const a = attrs(m[2]), type = (a.type || (m[1].toLowerCase() === 'input' ? 'text' : m[1])).toLowerCase();
     if (['hidden', 'password', 'submit', 'button', 'reset', 'image', 'file'].includes(type) || 'hidden' in a || a['aria-hidden'] === 'true' || 'disabled' in a || 'readonly' in a || /display\s*:\s*none|visibility\s*:\s*hidden/i.test(a.style || '')) continue;
     if (/password|passwd|token|secret|csrf|session|auth|cc-|credit.?card|card.?number|cvv|cvc/i.test([a.name, a.id, a.autocomplete].join(' '))) continue;
@@ -221,11 +224,11 @@ function parsePage(html, sourceUrl, fetchedAt, locale) {
     index++;
     if (evidence.length >= 50) break;
   }
-  for (const [i, m] of [...publicHtml.matchAll(/<(h[1-6])\b[^>]*>([\s\S]*?)<\/\1>/gi)].entries()) {
+  for (const [i, m] of elementsOf(publicHtml, new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6'])).map((x) => [x[0], x[1], x[3]]).entries()) {
     const text = bounded(m[2], 300);
     if (allowedText(text) && evidence.length < 65) evidence.push({ type: 'heading', topics: [category(text)], ...stamp(m[1], i, text) });
   }
-  for (const [i, m] of [...visible(html).matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)].entries()) {
+  for (const [i, m] of elementsOf(visible(html), new Set(['a'])).map((x) => [x[0], x[2], x[3]]).entries()) {
     const a = attrs(m[1]), text = bounded(m[2], 220);
     if (!text || !/help|faq|guide|entry|join|shipping|payment|delivery|入会|登録|利用|ガイド|配送|支払|会員|ヘルプ|안내|가입|배송|결제|도움말/i.test(text)) continue;
     try {

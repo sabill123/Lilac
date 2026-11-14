@@ -13,7 +13,7 @@
 
    저장: db/community/*.json, db/social/*.json (JSON 파일 DB, 같은 키는 withLock 으로 직렬화) */
 import { createHash, randomBytes } from 'node:crypto';
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, unlink } from 'node:fs/promises';
 import path from 'node:path';
 
 export const GENERAL_BOARDS = ['free', 'ticket', 'fanclub'];
@@ -23,8 +23,13 @@ export const HEADS = {
 };
 export const BEST_MIN = 3;
 export const PAGE_SIZE = 30;
-const MAX_IMAGES = 6;
-const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
+const MAX_IMAGES = 4;
+const MAX_IMAGE_BYTES = 1.5 * 1024 * 1024;
+/* 계정별 하루 이미지 업로드 총량 — 무료 DB(Neon 0.5GB)를 한 계정이 채우지 못하게 */
+const DAILY_IMAGE_BYTES = 20 * 1024 * 1024;
+const LIKES_PER_MINUTE = 30;
+const VIEW_FLUSH_MS = 30_000;
+const REPORTS_PER_DAY = 30;
 const POST_GAP_MS = 20_000;
 const CMT_GAP_MS = 4_000;
 const BOARD_RE = /^[\p{L}\p{N}_][\p{L}\p{N}_-]{0,79}$/u;
@@ -37,11 +42,48 @@ const SNAP_FIELDS = {
   fanclub: ['title', 'artist', 'artistId', 'image', 'platform'],
 };
 
-const clean = (s, max) => String(s ?? '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').slice(0, max);
+/* 제어문자와 방향 전환·폭 없는 문자(사칭·뒤집힌 제목에 쓰인다)를 지운다 */
+const INVISIBLE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
+const clean = (s, max) => String(s ?? '').replace(/\r\n?/g, '\n').replace(INVISIBLE, '').slice(0, max);
 const oneLine = (s, max) => clean(s, max * 2).replace(/\s+/g, ' ').trim().slice(0, max);
 const nowIso = () => new Date().toISOString();
 
-export function createCommunity({ dbDir, readJson, writeJson, withLock, currentUser, artistBrief, artistsFor, onActivity = () => {} }) {
+/* 운영자·공식으로 오인될 닉네임 */
+const RESERVED_NICK = ['운영자', '관리자', '운영진', '운영팀', '관리팀', '라일락', 'lilac', 'admin', 'administrator', 'moderator', 'official', 'staff', '공식', '公式', '運営', '管理人', '管理者', 'スタッフ'];
+const nickKey = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/[\s._\-·・]+/g, '');
+export function isReservedNick(name) {
+  const k = nickKey(name);
+  return !!k && RESERVED_NICK.some((r) => k.includes(nickKey(r)));
+}
+
+/* 공유 스냅샷이 가리킬 수 있는 외부 주소 — 예매처·공식 음원 주소만 '예매/듣기' 버튼으로 믿는다 */
+const TICKET_HOSTS = [
+  ['nol', /(^|\.)nol\.yanolja\.com$|(^|\.)interpark\.com$|(^|\.)world\.nol\.com$|(^|\.)nol\.com$/],
+  ['melon', /(^|\.)ticket\.melon\.com$|(^|\.)tkglobal\.melon\.com$/],
+  ['eplus', /(^|\.)eplus\.jp$/],
+  ['pia', /(^|\.)pia\.jp$/],
+  ['yes24', /(^|\.)ticket\.yes24\.com$/],
+  ['ltike', /(^|\.)l-tike\.com$/],
+  ['ticketlink', /(^|\.)ticketlink\.co\.kr$/],
+];
+const hostOf = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && !x.username && !x.password && !x.port ? x.hostname.toLowerCase() : null; } catch { return null; } };
+export function ticketProviderOf(url) {
+  const h = hostOf(url);
+  if (!h) return null;
+  return TICKET_HOSTS.find(([, re]) => re.test(h))?.[0] || null;
+}
+const APPLE_PAGE = /(^|\.)music\.apple\.com$|(^|\.)itunes\.apple\.com$/;
+const APPLE_AUDIO = /(^|\.)mzstatic\.com$|^audio-ssl\.itunes\.apple\.com$/;
+function safeSnapUrl(field, v) {
+  if (v.startsWith('/api/') && !v.startsWith('//') && !/[\\\s]/.test(v)) return v;
+  const h = hostOf(v);
+  if (!h) return null;
+  if (field === 'appleUrl') return APPLE_PAGE.test(h) ? v : null;
+  if (field === 'preview') return APPLE_AUDIO.test(h) ? v : null;
+  return v;
+}
+
+export function createCommunity({ dbDir, readJson, writeJson, withLock, currentUser, artistBrief, artistsFor, onActivity = () => {}, clock = () => Date.now() }) {
   const imgDir = path.join(dbDir, 'community', 'img');
   let secret = null;
   async function getSecret() {
@@ -120,13 +162,21 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
     if (buf.slice(0, 4).toString() === 'GIF8') return 'gif';
     return null;
   }
-  async function saveImages(list) {
+  const imageSpend = new Map(); // uid → { day, bytes }
+  const today = () => new Date().toISOString().slice(0, 10);
+  async function saveImages(list, uid) {
     const out = [];
-    for (const it of (Array.isArray(list) ? list : []).slice(0, MAX_IMAGES)) {
+    const items = Array.isArray(list) ? list : [];
+    if (items.length > MAX_IMAGES) throw Object.assign(new Error(`이미지는 글 하나에 ${MAX_IMAGES}장까지 올릴 수 있습니다`), { status: 400, code: 'TOO_MANY_IMAGES' });
+    const spend = imageSpend.get(uid);
+    let used = spend && spend.day === today() ? spend.bytes : 0;
+    for (const it of items) {
       const m = String(it?.data || '').match(/^data:image\/(?:jpeg|png|webp|gif);base64,([A-Za-z0-9+/=]+)$/);
       if (!m) throw Object.assign(new Error('이미지 형식이 올바르지 않습니다'), { status: 400, code: 'BAD_IMAGE' });
       const buf = Buffer.from(m[1], 'base64');
-      if (buf.length > MAX_IMAGE_BYTES) throw Object.assign(new Error('이미지는 한 장에 3MB까지 올릴 수 있습니다'), { status: 400, code: 'IMAGE_TOO_LARGE' });
+      if (buf.length > MAX_IMAGE_BYTES) throw Object.assign(new Error('이미지는 한 장에 1.5MB까지 올릴 수 있습니다'), { status: 400, code: 'IMAGE_TOO_LARGE' });
+      if (used + buf.length > DAILY_IMAGE_BYTES) throw Object.assign(new Error('오늘 올릴 수 있는 이미지 용량을 모두 썼습니다'), { status: 429, code: 'IMAGE_QUOTA' });
+      used += buf.length;
       const ext = sniff(buf);
       if (!ext) throw Object.assign(new Error('지원하지 않는 이미지입니다'), { status: 400, code: 'BAD_IMAGE' });
       const f = `${createHash('sha1').update(buf).digest('hex').slice(0, 16)}.${ext}`;
@@ -136,13 +186,57 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
       const h = Math.max(1, Math.min(8000, Math.round(Number(it.h) || 0))) || null;
       out.push({ f, w, h });
     }
+    if (uid && out.length) imageSpend.set(uid, { day: today(), bytes: used });
+    if (imageSpend.size > 20000) imageSpend.clear();
     return out;
+  }
+  /* 이미지 파일은 내용 해시로 이름이 정해져 여러 글이 같은 파일을 쓸 수 있다 → 사용처를 세고, 마지막 사용처가 지워질 때만 파일을 지운다 */
+  async function trackImages(ref, imgs, add) {
+    if (!imgs?.length) return [];
+    const freed = [];
+    await withLock('cm:img-owners', async () => {
+      const own = (await readJson('community/img-owners', null)) || {};
+      for (const { f } of imgs) {
+        if (!IMG_RE.test(f || '')) continue;
+        const set = new Set(Array.isArray(own[f]) ? own[f] : []);
+        if (add) set.add(ref); else set.delete(ref);
+        if (set.size) own[f] = [...set]; else { delete own[f]; if (!add) freed.push(f); }
+      }
+      await writeJson('community/img-owners', own);
+    });
+    return freed;
   }
 
   /* ---------- 도배 방지 · 조회수 중복 방지 ---------- */
   const lastPost = new Map();
   const lastCmt = new Map();
   const seenViews = new Map();
+  const lastLike = new Map();
+  const reportCount = new Map(); // uid → { day, n }
+  /* 조회수는 모아서 30초마다 한 번 쓴다 — 조회마다 갤러리 파일 전체를 다시 쓰지 않게 */
+  const pendingViews = new Map(); // board → Map(no → n)
+  let viewTimer = null;
+  const pendingOf = (b, no) => pendingViews.get(b)?.get(no) || 0;
+  async function flushViews(onlyBoard = null) {
+    const boards = onlyBoard ? [onlyBoard] : [...pendingViews.keys()];
+    for (const bid of boards) {
+      const m = pendingViews.get(bid);
+      if (!m || !m.size) { pendingViews.delete(bid); continue; }
+      pendingViews.delete(bid);
+      await withLock(`cm:${bid}`, async () => {
+        const b = await loadBoard(bid);
+        let changed = false;
+        for (const [no, n] of m) { const p = b.posts.find((x) => x.no === no); if (p && !p.del) { p.views = (p.views || 0) + n; changed = true; } }
+        if (changed) await writeJson(boardKey(bid), b);
+      });
+    }
+  }
+  function queueView(bid, no) {
+    const m = pendingViews.get(bid) || new Map();
+    m.set(no, (m.get(no) || 0) + 1);
+    pendingViews.set(bid, m);
+    if (!viewTimer) { viewTimer = setTimeout(() => { viewTimer = null; flushViews().catch(() => {}); }, VIEW_FLUSH_MS); viewTimer.unref?.(); }
+  }
   function countView(key) {
     const t = seenViews.get(key);
     if (t && Date.now() - t < 3600e3) return false;
@@ -155,7 +249,11 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
   const fail = (status, code, error) => Object.assign(new Error(error), { status, code });
   async function authorOf(user, board, anon) {
     if (anon) return { uid: user.id, nick: 'ㅇㅇ', anon: true, tag: await anonTag(user.id, board) };
-    return { uid: user.id, nick: oneLine(user.name || 'fan', 20) || 'fan', anon: false, tag: null };
+    return { uid: user.id, nick: publicNick(user), anon: false, tag: null };
+  }
+  function publicNick(user) {
+    const n = oneLine(user?.name || 'fan', 20) || 'fan';
+    return isReservedNick(n) ? 'fan' : n;
   }
 
   /* ---------- 갤러리 ---------- */
@@ -175,11 +273,12 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
       });
     }
     rows = rows.slice().sort((a, b2) => b2.no - a.no);
+    const withViews = (p) => { const n = pendingOf(boardId, p.no); return n ? { ...p, views: (p.views || 0) + n } : p; };
     const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
     const pg = Math.min(pages, Math.max(1, Number(page) || 1));
     return {
       board: { ...info, posts: total, bestMin: BEST_MIN },
-      items: rows.slice((pg - 1) * PAGE_SIZE, pg * PAGE_SIZE).map((p) => listItem(boardId, p)),
+      items: rows.slice((pg - 1) * PAGE_SIZE, pg * PAGE_SIZE).map((p) => listItem(boardId, withViews(p))),
       page: pg, pages, count: rows.length,
     };
   }
@@ -191,14 +290,14 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
     const n = Number(no);
     let post = null;
     const counted = countView(`${boardId}:${n}:${viewerOf(req, user)}`);
-    await withLock(`cm:${boardId}`, async () => {
+    {
       const b = await loadBoard(boardId);
       const p = b.posts.find((x) => x.no === n);
-      if (!p || p.del || p.hidden) return;
-      if (counted) { p.views = (p.views || 0) + 1; await writeJson(boardKey(boardId), b); }
-      post = p;
-    });
+      if (p && !p.del && !p.hidden) post = p;
+    }
     if (!post) throw fail(404, 'NO_POST', '삭제되었거나 없는 글입니다');
+    if (counted) queueView(boardId, n);
+    post = { ...post, views: (post.views || 0) + pendingOf(boardId, n) };
     const votes = (await readJson(voteKey(boardId), {}))?.[n] || {};
     return { board: { ...info, bestMin: BEST_MIN }, post: publicPost(boardId, post, user?.id), myVote: user ? votes[user.id] || 0 : 0 };
   }
@@ -214,8 +313,8 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
     if (!t) throw fail(400, 'TITLE_REQUIRED', '제목을 입력해 주세요');
     if (!txt && !(images || []).length) throw fail(400, 'BODY_REQUIRED', '내용을 입력해 주세요');
     const last = lastPost.get(user.id) || 0;
-    if (Date.now() - last < POST_GAP_MS) throw fail(429, 'TOO_FAST', '글은 20초에 한 번 쓸 수 있습니다');
-    const imgs = await saveImages(images);
+    if (clock() - last < POST_GAP_MS) throw fail(429, 'TOO_FAST', '글은 20초에 한 번 쓸 수 있습니다');
+    const imgs = await saveImages(images, user.id);
     const who = await authorOf(user, boardId, !!anon);
     let created = null;
     await withLock(`cm:${boardId}`, async () => {
@@ -225,7 +324,8 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
       b.posts.push(created);
       await writeJson(boardKey(boardId), b);
     });
-    lastPost.set(user.id, Date.now());
+    lastPost.set(user.id, clock());
+    await trackImages(`${boardId}:${created.no}`, imgs, true);
     await touchIndex((idx) => {
       const s = idx.boards[boardId] || (idx.boards[boardId] = { posts: 0, week: [] });
       s.posts += 1; s.last = created.at; s.week.push(Date.now());
@@ -245,9 +345,13 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
       if (!p) throw fail(404, 'NO_POST', '없는 글입니다');
       if (p.uid !== user.id) throw fail(403, 'FORBIDDEN', '본인 글만 삭제할 수 있습니다');
       p.del = true; p.delAt = nowIso();
+      removed = { ...p };
+      /* 지운 글의 본문·사진은 남기지 않는다(번호·작성자 자리만 남긴다) */
+      p.title = ''; p.body = ''; p.images = [];
       await writeJson(boardKey(boardId), b);
-      removed = p;
     });
+    const freed = await trackImages(`${boardId}:${n}`, removed.images || [], false);
+    for (const f of freed) await unlink(path.join(imgDir, f)).catch(() => {});
     await touchIndex((idx) => {
       const s = idx.boards[boardId];
       if (s) s.posts = Math.max(0, s.posts - 1);
@@ -349,6 +453,14 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
     const user = await currentUser(req);
     if (!user) throw fail(401, 'UNAUTHENTICATED', '로그인이 필요합니다');
     const reason = oneLine(req.body?.reason, 100);
+    const n = safeNo(no);
+    const b = await loadBoard(safeBoard(boardId));
+    if (!b.posts.some((p) => p.no === n && !p.del)) throw fail(404, 'NO_POST', '없는 글입니다');
+    const rc = reportCount.get(user.id);
+    const cnt = rc && rc.day === new Date().toISOString().slice(0, 10) ? rc.n : 0;
+    if (cnt >= REPORTS_PER_DAY) throw fail(429, 'TOO_MANY_REPORTS', '오늘은 더 신고할 수 없습니다');
+    reportCount.set(user.id, { day: new Date().toISOString().slice(0, 10), n: cnt + 1 });
+    if (reportCount.size > 20000) reportCount.clear();
     await withLock('cm:reports', async () => {
       const list = (await readJson('community/reports', [])) || [];
       if (!list.some((r) => r.board === boardId && r.no === Number(no) && r.uid === user.id)) {
@@ -404,10 +516,10 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
   const normRef = (kind, ref) => {
     const r = String(ref || '').trim().slice(0, 500);
     if (!r) return null;
-    if (kind === 'concert' && !/^https?:\/\//.test(r)) return null;
+    if (kind === 'concert') { try { const u = new URL(r); if (!/^https?:$/.test(u.protocol) || u.username || u.password || u.port) return null; } catch { return null; } }
     return kind === 'track' ? r.toLowerCase().replace(/\s+/g, ' ') : r;
   };
-  function cleanSnap(kind, snap) {
+  function cleanSnap(kind, snap, ref = '') {
     const out = {};
     for (const f of SNAP_FIELDS[kind] || []) {
       const v = snap?.[f];
@@ -415,9 +527,16 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
       if (typeof v === 'boolean' || typeof v === 'number') { out[f] = v; continue; }
       if (typeof v !== 'string') continue;
       const s = oneLine(v, 300);
-      if (/^(poster|url|artwork|preview|appleUrl|image)$/.test(f) && !/^https?:\/\//.test(s) && !s.startsWith('/api/')) continue;
+      if (/^(poster|url|artwork|preview|appleUrl|image)$/.test(f)) { const ok = safeSnapUrl(f, s); if (ok) out[f] = ok; continue; }
       out[f] = s;
     }
+    if (kind === 'concert') {
+      /* 공연 공유 스냅샷의 예매 링크는 항상 ref 다. 예매처 이름은 ref 의 실제 주소에서 정한다 — 화면이 보낸 이름을 믿지 않는다 */
+      delete out.url; delete out.id; delete out.providerLabel;
+      const prov = ticketProviderOf(ref);
+      if (prov) out.provider = prov; else { delete out.provider; delete out.fcOnly; delete out.fcFirst; delete out.isPublic; delete out.overseasOk; delete out.noJpPhone; }
+    }
+    if (kind === 'release') delete out.id;
     return out;
   }
   async function ensureTarget(kind, ref, snap) {
@@ -427,10 +546,10 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
     const key = socialKey(kind, r);
     await withLock(`so:${key}`, async () => {
       const t = await readJson(tKey(key), null);
-      const s = cleanSnap(kind, snap);
+      const s = cleanSnap(kind, snap, r);
       if (!t) {
         if (!s.title) throw fail(400, 'SNAP_REQUIRED', '대상 정보가 필요합니다');
-        await writeJson(tKey(key), { key, kind, ref: r, snap: s, at: nowIso(), likes: [], comments: [] });
+        await writeJson(tKey(key), { key, kind, ref: r, snap: s, verified: kind !== 'concert' || !!ticketProviderOf(r), at: nowIso(), likes: [], comments: [] });
       } else {
         /* 처음 저장한 값은 덮어쓰지 않는다. 빠진 칸만 채운다 */
         let changed = false;
@@ -467,11 +586,18 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
     const t = await readJson(tKey(key), null);
     if (!t) throw fail(404, 'NO_TARGET', '없는 항목입니다');
     const user = await currentUser(req);
-    return { key, kind: t.kind, ref: t.ref, snap: t.snap, likes: t.likes.length, liked: !!user && t.likes.includes(user.id), cmt: t.comments.filter((c) => !c.del).length };
+    const snap = t.kind === 'concert' ? cleanSnap('concert', t.snap, t.ref) : t.snap; // 예전에 저장된 스냅샷도 같은 규칙으로 걸러서 내보낸다
+    if (t.kind === 'track') { for (const f of ['appleUrl', 'preview']) if (snap[f] && !safeSnapUrl(f, snap[f])) delete snap[f]; }
+    return { key, kind: t.kind, ref: t.ref, snap, verified: t.kind !== 'concert' || !!ticketProviderOf(t.ref), likes: t.likes.length, liked: !!user && t.likes.includes(user.id), cmt: t.comments.filter((c) => !c.del).length };
   }
   async function like(req) {
     const user = await currentUser(req);
     if (!user) throw fail(401, 'UNAUTHENTICATED', '로그인이 필요합니다');
+    /* 좋아요는 분당 30번까지(누르고 바로 취소하는 정상 동작은 허용) */
+    const win = (lastLike.get(user.id) || []).filter((t) => Date.now() - t < 60_000);
+    if (win.length >= LIKES_PER_MINUTE) throw fail(429, 'TOO_FAST', '너무 빨리 누르고 있습니다');
+    win.push(Date.now()); lastLike.set(user.id, win);
+    if (lastLike.size > 20000) lastLike.clear();
     const { kind, ref, snap } = req.body || {};
     const key = await ensureTarget(kind, ref, snap);
     let out = null;
@@ -518,7 +644,7 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
       const t = await readJson(tKey(key), null);
       const parent = par ? String(par) : null;
       if (parent && !t.comments.some((c) => c.id === parent && !c.parent)) throw fail(400, 'NO_PARENT', '답글을 달 댓글이 없습니다');
-      created = { id: randomBytes(6).toString('hex'), parent, body, uid: user.id, nick: oneLine(user.name || 'fan', 20), anon: false, at: nowIso() };
+      created = { id: randomBytes(6).toString('hex'), parent, body, uid: user.id, nick: publicNick(user), anon: false, at: nowIso() };
       t.comments.push(created);
       count = t.comments.filter((c) => !c.del).length;
       title = t.snap.title;
@@ -555,6 +681,44 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
       if (t) out.push({ key: x.key, kind: t.kind, ref: t.ref, snap: t.snap, likes: t.likes.length, at: x.at });
     }
     return { items: out };
+  }
+
+  /* ---------- 탈퇴: 좋아요·추천에서 계정 id 를 지운다(글·댓글 내용은 탈퇴 안내대로 남는다) ---------- */
+  async function purgeUser(uid) {
+    if (!uid) return { likes: 0, votes: 0 };
+    let likes = 0, votes = 0;
+    const sidx = (await readJson('social/index', null)) || {};
+    for (const key of Object.keys(sidx)) {
+      if (!okKey(key)) continue;
+      let count = null;
+      await withLock(`so:${key}`, async () => {
+        const t = await readJson(tKey(key), null);
+        if (!t?.likes?.includes(uid)) return;
+        t.likes = t.likes.filter((x) => x !== uid);
+        likes++; count = t.likes.length;
+        await writeJson(tKey(key), t);
+      });
+      if (count != null) await socialIndex((idx) => { if (idx[key]) idx[key].likes = count; });
+    }
+    const cidx = (await readJson('community/index', null)) || { boards: {} };
+    for (const bid of new Set([...GENERAL_BOARDS, ...Object.keys(cidx.boards || {})])) {
+      if (!BOARD_RE.test(bid)) continue;
+      await withLock(`cm:${bid}`, async () => {
+        const all = (await readJson(voteKey(bid), null)) || null;
+        if (!all) return;
+        const b = await loadBoard(bid);
+        let changed = false;
+        for (const [no, m] of Object.entries(all)) {
+          if (!m || !Object.hasOwn(m, uid)) continue;
+          delete m[uid]; votes++; changed = true;
+          const p = b.posts.find((x) => x.no === Number(no));
+          if (p) { const vals = Object.values(m); p.up = vals.filter((x) => x === 1).length; p.down = vals.filter((x) => x === -1).length; }
+        }
+        if (changed) { await writeJson(voteKey(bid), all); await writeJson(boardKey(bid), b); }
+      });
+    }
+    await writeJson(`user/${uid}/social-likes`, []).catch(() => {});
+    return { likes, votes };
   }
 
   /* ---------- 라우트 ---------- */
@@ -604,7 +768,10 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
     });
 
     app.post('/api/social/lookup', wrap((req) => lookup(req.body?.items, req)));
-    app.post('/api/social/target', wrap(async (req) => ({ key: await ensureTarget(req.body?.kind, req.body?.ref, req.body?.snap) })));
+    app.post('/api/social/target', wrap(async (req) => {
+      if (!(await currentUser(req))) throw fail(401, 'UNAUTHENTICATED', '로그인이 필요합니다');
+      return { key: await ensureTarget(req.body?.kind, req.body?.ref, req.body?.snap) };
+    }));
     app.get('/api/social/t/:key', wrap((req) => target(req.params.key, req)));
     app.get('/api/social/t/:key/comments', wrap((req) => targetComments(req.params.key, req)));
     app.delete('/api/social/t/:key/comments/:id', wrap((req) => removeTargetComment(req.params.key, req.params.id, req)));
@@ -613,5 +780,5 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
     app.get('/api/social/mine', wrap((req) => myLikes(req)));
   }
 
-  return { register, hub, galleries, list, view, write, remove, vote, comments, addComment, removeComment, lookup, like, comment, target, socialKey };
+  return { register, hub, galleries, list, view, write, remove, vote, comments, addComment, removeComment, report, lookup, like, comment, target, socialKey, purgeUser, flushViews };
 }

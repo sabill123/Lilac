@@ -6,6 +6,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import net from 'node:net';
+import { createHash } from 'node:crypto';
 const root = await mkdtemp(path.join(tmpdir(), 'lilac-security-'));
 const sock = net.createServer(); sock.listen(0, '127.0.0.1'); await once(sock, 'listening');
 const port = sock.address().port; await new Promise((r) => sock.close(r));
@@ -104,7 +105,7 @@ try {
   const post = posts.find((r) => r.status === 200).data.no;
   const deleted = await request('/api/community/b/free/' + post, { method: 'DELETE', token: b });
   check('community ownership enforced', () => assert.equal(deleted.status, 403));
-  const sessions = JSON.parse(await readFile(path.join(root, 'sessions.json'), 'utf8')); sessions[a].at = 'invalid'; await writeFile(path.join(root, 'sessions.json'), JSON.stringify(sessions));
+  const sessions = JSON.parse(await readFile(path.join(root, 'sessions.json'), 'utf8')); sessions['sha256:' + createHash('sha256').update(a).digest('hex')].at = 'invalid'; await writeFile(path.join(root, 'sessions.json'), JSON.stringify(sessions));
   const expired = await request('/api/me', { token: a });
   check('invalid session date fails closed', () => assert.equal(expired.data.user, null));
   await request('/api/auth/logout', { method: 'POST', token: b });

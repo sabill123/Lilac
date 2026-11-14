@@ -2,7 +2,7 @@
  *
  * 예매처에 없는 공연도 팬클럽 선행·전용으로 신청할 수 있다. 팬에게는 신청 경로를,
  * 소속사에는 팬클럽 가입 유입을 만든다(가입 버튼은 utm_source=lilac 을 붙이고 클릭 수를 센다). */
-import { esc, icon, img, money, fmtDateTime, untilText, ticketNow, ticketInstant, clockPendingLabel, approxMoney } from './ui';
+import { esc, icon, img, money, fmtDateTime, untilText, ticketNow, ticketInstant, clockPendingLabel, approxMoney, safeHref } from './ui';
 import { t, getLocale } from './i18n';
 import { buyerCurrency } from './state';
 import { platformOf, clubName, PLATFORM_NAME } from './fcguide';
@@ -28,11 +28,13 @@ export function withUtm(url: string | null | undefined, campaign: string) {
   if (!url) return '';
   try {
     const u = new URL(url);
+    // Only http(s) destinations may become links; anything else (javascript:, data:) is dropped.
+    if (!/^https?:$/.test(u.protocol) || u.username || u.password) return '';
     u.searchParams.set('utm_source', 'lilac');
     u.searchParams.set('utm_medium', 'referral');
     u.searchParams.set('utm_campaign', campaign);
-    return u.href;
-  } catch { return url; }
+    return safeHref(u.href, false);
+  } catch { return ''; }
 }
 
 /* 가입·신청 클릭 수 (개인정보 없이 아티스트별 건수만). 상세 시트처럼 나중에 그려지는 버튼도 잡도록 문서에 한 번만 건다. */
@@ -91,7 +93,7 @@ export function fanclubSection(fc: Fanclub | null, artist: { id: string | null; 
   const href = artist.id ? `#/fanclub/${encodeURIComponent(artist.id)}` : withUtm(fc.entry || fc.home, 'fanclub_join');
   return `<section class="sec fc" id="fanclub">
     <div class="sec-head"><h2>${t('fc.title')}</h2></div>
-    <a class="fcp-card" href="${href}">
+    <a class="fcp-card" href="${esc(href)}">
       ${img(f?.image || artist.photo || null, '', 'fcp-img', { ratio: '1/1', initial: club })}
       <span class="fcp-body">
         ${PLATFORM_NAME[plat] ? `<span class="fcp-kicker">${esc(PLATFORM_NAME[plat])}</span>` : ''}

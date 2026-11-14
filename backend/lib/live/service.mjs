@@ -19,7 +19,7 @@ import { exposeMembership, matchesMembershipOwner } from './membership-policy.mj
  *
  * 모든 목록은 예매처·판매처·뉴스 원문에서 실시간으로 가져오며 cache.mjs 규칙(TTL + stale-while-revalidate + 실패 시 이전 값 유지)을 따른다.
  */
-import { cached, initCache, KV, peek, revalidate, cacheEvents } from './cache.mjs';
+import { cached, initCache, KV, peek, revalidate, cacheEvents, publicError } from './cache.mjs';
 import { fetchKrConcerts, fetchKrTicketOpens } from './tickets-kr.mjs';
 import { fetchJpConcerts, searchJpConcerts } from './tickets-jp.mjs';
 import { searchGoods, STORES, tidyOffer, aladinReleaseDate } from './goods.mjs';
@@ -33,9 +33,11 @@ import { eventPoster, ogImage, repairJoinedOrigin, posterNeedsCheck, POSTER_RECH
 import { createRefreshQueue, recheckDue, artistPhoto, artistFallbackImage, posterMissingReason } from './media-refresh.mjs';
 import { krFestivals, eplusFestivals, jpFestivals, groupFestivals, melonLineup, eplusLineup, melonNation, melonArtistResults, melonExactMatches, melonAgency, nameSearchNation, eplusOfficialSite, findFestivalSite } from './festivals.mjs';
 import { fetchText, fetchJson, halfwidth, nameInTitle, unescapeHtml } from './http.mjs';
-import { concertDetail, PROVIDER_GUIDE } from './detail.mjs';
+import { concertDetail, PROVIDER_GUIDE, allowedDetailUrl } from './detail.mjs';
 import { createDisplayNameResolver, DISPLAY_NAME_MAX_IDS } from './display-names.mjs';
-import { createHash } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { stat as fsStat } from 'node:fs/promises';
+import nodePath from 'node:path';
 
 const MIN = 60e3;
 const HOUR = 60 * MIN;
@@ -44,7 +46,20 @@ const FC_FACTS_RULE=2;
 const JP_GENRE = /^(j-pop|j-rock|アニメ|anime|歌謡曲|演歌|enka|일본 만화 영화|ボーカロイド|vocaloid)/i;
 const norm = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/[\s.・·'’"“”!?&＆_-]/g, '');
 
-export function createLiveService({ dbDir, readJson, writeJson = null, rosterLock = null, getCharts, assistanceCollector = collectAssistance, portraitCollector = collectOfficialPortrait, artistPhotoLookup = deezerArtist, displayNameCollectors = { ko: koreanNamesFor, ja: japaneseNamesFor }, displayNameWaitMs = 4000, artworkFetcher = fetchArtwork }) {
+export function createLiveService({ dbDir, readJson, writeJson = null, rosterLock = null, getCharts, assistanceCollector = collectAssistance, portraitCollector = collectOfficialPortrait, artistPhotoLookup = deezerArtist, displayNameCollectors = { ko: koreanNamesFor, ja: japaneseNamesFor }, displayNameWaitMs = 4000, artworkFetcher = fetchArtwork, readCatalog = null }) {
+  /* 카탈로그(약 20MB)를 요청마다 다시 읽지 않는다: 서버가 준 readCatalog(파일이 바뀔 때만 다시 읽음)를 쓰고,
+     없으면 같은 규칙(mtime)으로 한 번만 읽어 둔다. 동시에 들어온 요청은 같은 읽기를 기다린다. */
+  let catalogMemo = { mtime: -1, data: null, p: null };
+  async function loadCatalog() {
+    if (readCatalog) return (await readCatalog()) || null;
+    let mtime = null;
+    try { mtime = (await fsStat(nodePath.join(dbDir, 'catalog.json'))).mtimeMs; } catch { mtime = 0; }
+    if (catalogMemo.data !== null && catalogMemo.mtime === mtime) return catalogMemo.data;
+    if (catalogMemo.p && catalogMemo.pm === mtime) return catalogMemo.p;
+    const p = Promise.resolve(readJson('catalog', null)).then((data) => { catalogMemo = { mtime, data, p: null }; return data; }, (e) => { catalogMemo.p = null; throw e; });
+    catalogMemo.p = p; catalogMemo.pm = mtime;
+    return p;
+  }
   initCache(dbDir);
   const origins = new KV('origins');
   const photos = new KV('photos');
@@ -734,7 +749,9 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
     const lang = edition === 'jp' ? 'ja' : 'ko';
     if (artist) {
       const a = list.find((x) => x.id === artist || (x.mergedIds || []).includes(artist)) || null;
-      const name = a ? a.name : artist;
+      /* 방문자가 보낸 임의 문자열로 외부 검색·캐시 키를 만들지 않는다(무한 캐시·외부 호출 증폭) */
+      if (!a) return { items: [], sources: [], cache: { state: 'fresh', updatedAt: null, ageSec: null, lastError: null } };
+      const name = a.name;
       const alt = a ? [...(lang === 'ko' && a.nameKo ? [a.nameKo] : []), a.nameOriginal, a.nameJa, ...(a.aliases || [])].filter((x, i, arr) => x && norm(x) !== norm(name) && arr.indexOf(x) === i) : [];
       const q = [name, ...alt.slice(0, 2)].map((n) => `"${n}"`).join(' OR ');
       const key = `news-artist-${lang}-${norm(name)}`;
@@ -801,14 +818,14 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
     while (assistanceOffers.size > 800) assistanceOffers.delete(assistanceOffers.keys().next().value);
   }
   async function goods({ q, market = 'kr' }) {
-    const query = String(q || '').trim().slice(0, 60);
+    const query = (typeof q === 'string' ? q : '').normalize('NFKC').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
     if (!query) return { items: [], sources: [], stores: STORES };
     const key = goodsKey(query, market);
     /* 최근에 누가 본 굿즈 검색은 백그라운드에서 계속 새로 받는다(가격·재고·예약 상태). 재시작해도 남게 디스크(KV)에 */
     await goodsRefresher.remember(query, market).catch(() => {});
     /* 30분 지나면 stale-while-revalidate. 하루 넘게 묵은 값(재시작·무검색으로 몇 주 묵은 캐시)은 현재 값처럼 내지 않고
        최대 8초 새로 받아 본 뒤, 못 받으면 오래된 값을 state:'stale' + updatedAt과 함께 낸다 */
-    const r = await cached(key, 30 * MIN, () => searchGoods(query, { market }), { budgetMs: 12000, maxStaleMs: GOODS_MAX_STALE_MS, staleWaitMs: 8000 });
+    const r = await cached(key, 30 * MIN, () => searchGoods(query, { market }), { budgetMs: 12000, maxStaleMs: GOODS_MAX_STALE_MS, staleWaitMs: 8000, persist: false });
     await aladinDates.ready();
     const items = (r.items || []).map((o) => {
       const x = tidyOffer(o);
@@ -827,32 +844,39 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
   async function artist({ id, name, edition = 'kr' }) {
     const list = await roster();
     const a = id ? list.find((x) => x.id === id || (x.mergedIds || []).includes(id)) : rosterMatch(list, name);
-    const display = a?.name || name;
+    /* 로스터에 없는 id는 없음으로. 로스터에 없는 이름(차트·라인업 링크)은 보여 주되
+       디스크·DB에 남는 캐시를 만들지 않고(메모리 LRU만), 국적 판정 대기열과 e+ 검색도 돌리지 않는다 */
+    if (!a && (id || !name)) return null;
+    const transient = !a;
+    const display = a ? a.name : String(name).normalize('NFKC').replace(/\s+/g, ' ').trim().slice(0, 80);
     if (!display) return null;
     const names = [...new Set(a ? [a.nameOriginal, a.name, a.nameJa, a.nameKo, ...(a.aliases || [])].filter(Boolean) : [name])];
     const lang = edition === 'jp' ? 'ja' : 'ko';
     const ckey = a ? `id-${a.id}` : `name-${norm(display)}`;
     const [photo, wiki, originR] = await Promise.all([
-      cached(`deezer-${ckey}`, 7 * 24 * HOUR, async () => ({ items: [], photo: await deezerArtist([...new Set([...names.filter((n) => /[A-Za-z]/.test(n)), ...names])], { knownTitles: a ? await titlesFor(a.id) : null }), sources: [{ provider: 'deezer', ok: true }] }), { budgetMs: 3000 }),
-      cached(`wiki-${lang}-${ckey}`, 7 * 24 * HOUR, async () => ({ items: [], wiki: await wikiSummary([...new Set([...(lang === 'ko' ? names.filter((n) => /[가-힣]/.test(n)) : []), ...names])], lang) || (lang !== 'en' ? await wikiSummary(names, 'en') : null), sources: [{ provider: 'wikipedia', ok: true }] }), { budgetMs: 3000 }),
+      cached(`deezer-${ckey}`, 7 * 24 * HOUR, async () => ({ items: [], photo: await deezerArtist([...new Set([...names.filter((n) => /[A-Za-z]/.test(n)), ...names])], { knownTitles: a ? await titlesFor(a.id) : null }), sources: [{ provider: 'deezer', ok: true }] }), { budgetMs: 3000, persist: !transient }),
+      cached(`wiki-${lang}-${ckey}`, 7 * 24 * HOUR, async () => ({ items: [], wiki: await wikiSummary([...new Set([...(lang === 'ko' ? names.filter((n) => /[가-힣]/.test(n)) : []), ...names])], lang) || (lang !== 'en' ? await wikiSummary(names, 'en') : null), sources: [{ provider: 'wikipedia', ok: true }] }), { budgetMs: 3000, persist: !transient }),
       (async () => {
         await origins.ready();
         if (a?.origin) return { origin: a.origin, source: 'roster' };
         const hit = origins.get(norm(display));
         if (hit) return hit;
+        if (transient) return { origin: 'unknown' };
         return classifyOrigin(display, { roster: list }).catch(() => ({ origin: 'unknown' }));
       })(),
     ]);
     const origin = originR?.origin === 'kr-hangul' ? 'kr' : originR?.origin || 'unknown';
 
-    // 공연: 캐시된 전체 목록에서 이 아티스트 것만
-    const pools = await Promise.all([src.krVisiting(), src.jpKpop(), src.krDomestic()]);
+    // 팬클럽은 공연 목록보다 먼저 시작한다 — 팬클럽 투어 페이지의 공연도 이 아티스트 공연이다
+    const fcP = a ? fanclubRaw(a, { budgetMs: 4000 }).catch(() => null) : Promise.resolve(null);
+    // 공연: 캐시된 전체 목록에서 이 아티스트 것만. 홈의 일본 현지(원정) 목록과 같은 출처도 포함한다
+    const pools = await Promise.all([src.krVisiting(), src.jpKpop(), src.krDomestic(), jpAbroad().catch(() => ({ items: [] }))]);
     let shows = [];
     for (const p of pools) shows.push(...(p.items || []));
     shows = await annotate(upcomingOnly(shows), { classify: false });
     const keys = names.map(norm).filter((k) => k.length >= 2);
     shows = shows.filter((s) => (a && s.artistId === a.id) || keys.some((k) => norm(s.performer) === k) || names.some((n) => nameInTitle(s.title, n)));
-    try {
+    if (!transient) try {
       const jpName = names.find((n) => /[A-Za-z぀-ヿ一-龯]/.test(n)) || display;
       const e = await cached(`eplus-search-${norm(jpName)}`, 3 * HOUR, () => searchJpConcerts([jpName]), { budgetMs: 2500 });
       /* ぴあ 키워드 검색은 가나로 느슨하게 맞춘다("aespa" → エスパ → 「Viva Espana(エスパーニャ)」).
@@ -864,6 +888,10 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
       }
       shows.push(...hits.map((s) => ({ ...s, performer: display, artistId: a?.id || null })));
     } catch { /* e+ 실패는 무시 */ }
+    {
+      const fcNow = await fcP;
+      if (a && fcNow?.found) { try { shows.push(...fcItems(a, fcNow).tours.filter((x) => x.artistId === a.id)); } catch { /* 팬클럽 투어 해석 실패는 공연 목록을 막지 않는다 */ } }
+    }
     const seen = new Set();
     await photos.ready();
     const fbArtist = a ? artistFallbackImage({ portrait: currentPortrait(a), deezer: photos.get(a.id) }) : null;
@@ -873,7 +901,7 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
 
     let fanclub = null;
     if (a) {
-      const fc = await fanclubRaw(a, { budgetMs: 4000 }).catch(() => null);
+      const fc = await fcP;
       if (fc?.found) {
         const it = fcItems(a, fc);
         fanclub = { name: fc.facts?.name || null, entry: fc.entry, home: fc.home, platform: fc.platform || fc.facts?.platform || null, facts: fc.facts || null, windows: it.windows.map(withKo), trades: it.trades.map(withKo), tours: it.tours.map(withKo), checkedAt: fc.checkedAt, cache: fc.cache, official: fc.official };
@@ -1017,7 +1045,7 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
   let catalogTitles = null;
   async function titlesFor(id) {
     if (!catalogTitles) {
-      const c = await readJson('catalog', null);
+      const c = await loadCatalog();
       /* 곡명 + 앨범명. Deezer 인기곡이 지역 제한으로 비면 앨범명으로 대조한다(deezerArtist) */
       catalogTitles = new Map(Object.entries(c?.artists || {}).map(([k, v]) => [k, [...new Set([...(v.tracks || []).map((t) => t.title), ...(v.tracks || []).map((t) => t.album).filter(Boolean)])].slice(0, 400)]));
     }
@@ -1114,7 +1142,7 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
   /* ---------- 새 발매 ---------- */
   async function releases({ edition = 'kr', limit = 24 } = {}) {
     const raw = (await readJson('releases', [])) || [];
-    const catalog = await readJson('catalog', null);
+    const catalog = await loadCatalog();
     const rows = editionReleaseRows({artists:await roster(),releases:Array.isArray(raw)?raw:raw.releases||[],catalog,edition});
     const today = todayKst();
     const from = new Date(Date.now() - 45 * 24 * HOUR).toISOString().slice(0, 10);
@@ -1298,7 +1326,7 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
     const fx = await readJson('fx', null);
     const fcf = await fanclubFeed({ edition });
     const fest = await festivals({ edition, budgetMs: 1500 }).catch(() => ({ items: [] }));
-    const [rawCoverReleases,coverCatalog,fullRoster]=await Promise.all([readJson('releases',[]),readJson('catalog',null),roster()]);
+    const [rawCoverReleases,coverCatalog,fullRoster]=await Promise.all([readJson('releases',[]),loadCatalog(),roster()]);
     const publicById=new Map(ar.items.map(x=>[x.id,x]));
     /* 화면에 나갈 아티스트의 공식 프로필·사진을 백그라운드로 다시 확인(제한된 큐, 응답은 기다리지 않는다) */
     { const shown=fullRoster.filter(x=>publicById.has(x.id)); refreshPortraitsFor(shown); refreshPhotosFor(shown); }
@@ -1349,9 +1377,29 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
   }
 
   /* ---------- 공연 상세: 예매처 상품 페이지 + 그 아티스트의 공식 팬클럽 ---------- */
+  /* 상세 수집은 서버가 이미 모은 공연 목록에 있는 정확한 주소만(assistanceContext와 같은 원칙). 임의 주소 → 외부 호출 없음 */
+  const urlKey = (u) => { try { const x = new URL(String(u)); x.hash = ''; return x.href; } catch { return null; } };
+  async function knownConcertUrl(href, artistId) {
+    const want = urlKey(href);
+    if (!want) return false;
+    const seen = (rows) => (rows || []).some((c) => urlKey(c?.url) === want || (c?.shows || []).some((x) => urlKey(x?.url) === want) || (c?.openSchedule || []).some((x) => urlKey(x?.url) === want));
+    const pools = await Promise.all([src.krVisiting(), src.jpKpop(), src.krDomestic(), src.krOpens(), jpAbroad()].map((p) => Promise.resolve(p).catch(() => null)));
+    if (pools.some((r) => seen(r?.items))) return true;
+    const list = await roster();
+    const a = artistId ? list.find((x) => x.id === artistId) : null;
+    if (a) {
+      const fc = await fanclubRaw(a, { peekOnly: true }).catch(() => null);
+      if (fc?.found) { const it = fcItems(a, fc); if (seen([...it.windows, ...it.tours, ...it.trades])) return true; }
+      const e = await peek(`eplus-search-${norm(a.nameOriginal || a.name)}`).catch(() => null);
+      if (seen(e?.items)) return true;
+    }
+    return false;
+  }
   async function detail({ provider, url, artistId, performer }) {
     let d = null;
-    if (PROVIDER_GUIDE[provider] && url) {
+    const safe = PROVIDER_GUIDE[provider] && url ? allowedDetailUrl(provider, url) : null;
+    if (safe && await knownConcertUrl(safe.href, artistId)) {
+      url = safe.href;
       const key = `detail-${provider === 'yes24' ? 'v2-' : ''}${createHash('sha1').update(url).digest('hex').slice(0, 16)}`;
       const r = await cached(key, 6 * HOUR, async () => ({ items: [], d: await concertDetail(provider, url), sources: [{ provider, ok: true }] }), { budgetMs: 9000 });
       d = r?.d ? { ...r.d, cache: r.cache } : null;
@@ -1376,7 +1424,7 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
     const c = charts?.countries?.[country] || {};
     const srcKey = Object.keys(c).find((k) => Array.isArray(c[k]) && c[k].filter((e) => e?.move || e?.lastRank != null).length >= 20);
     if (!srcKey) return { source: null, rising: [], entries: [] };
-    const cat = await readJson('catalog', null);
+    const cat = await loadCatalog();
     // 같은 제목의 다른 곡을 붙이지 않도록 제목과 아티스트가 모두 맞을 때만 재킷을 쓴다
     const tkey = (x) => norm(x).replace(/\(.*?\)|feat.*$/g, '');
     const byTitle = new Map();
@@ -1746,7 +1794,7 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
       out[k] = { count: (r.items || []).length, cache: r.cache, sources: r.sources };
     }
     await origins.ready();
-    return { media: { portraitRefresh: portraitRefresh.stats(), photoRefresh: photoRefresh.stats() }, sources: out, originCache: origins.map.size, classifyQueue: queue.length, classifiedVersion, fanclubs: { ...fcProgress }, realtime: { clients: clients.size, jobs: syncState, topics: lastByTopic } };
+    return { media: { portraitRefresh: portraitRefresh.stats(), photoRefresh: photoRefresh.stats() }, sources: out, originCache: origins.map.size, classifyQueue: queue.length, classifiedVersion, fanclubs: { ...fcProgress }, realtime: { clients: clients.size, jobs: Object.fromEntries(Object.entries(syncState).map(([k, v]) => [k, { ...v, lastError: publicError(v?.lastError) }])), topics: lastByTopic } };
   }
 
   /* ---------- 실시간 동기화 ----------
@@ -1932,7 +1980,7 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
   function register(app) {
     const ed = (v) => (['kr', 'jp', 'all'].includes(v) ? v : 'kr');
     const wrap = (fn) => async (req, res) => {
-      try { res.json(await fn(req)); } catch (e) { res.status(502).json({ error: String(e?.message || e), code: 'UPSTREAM' }); }
+      try { res.json(await fn(req)); } catch (e) { console.warn('[live] route failed', req.path, String(e?.message || e).slice(0, 200)); res.status(502).json({ error: 'upstream_unavailable', code: 'UPSTREAM' }); }
     };
     app.get('/api/live/assistance', async (req,res) => {
       try { res.set('Cache-Control','private, no-store'); res.json(await assistanceFor(req.query)); }
@@ -2034,7 +2082,7 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
           if (imgInflight.size >= 4) return res.status(503).end();
           const pending = artworkFetcher(key, { trusted: trustedImage }).then(result => {
             imgCache.set(key, result); imgCacheBytes += result.buf.length;
-            while (imgCache.size > 80 || imgCacheBytes > 48 * 1024 * 1024) {
+            while (imgCache.size > 80 || imgCacheBytes > 16 * 1024 * 1024) {
               const oldest = imgCache.keys().next().value;
               imgCacheBytes -= imgCache.get(oldest).buf.length; imgCache.delete(oldest);
             }
@@ -2052,9 +2100,18 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
     app.get('/api/live/fanclub-list', wrap((req) => fanclubList({ edition: ed(req.query.edition) })));
     app.get('/api/live/fanclubs', wrap((req) => fanclubFeed({ edition: ed(req.query.edition) })));
     /* 팬클럽 가입·신청 유입 — 소속사에 보여줄 수 있는 숫자. 개인정보 없이 아티스트·날짜별 건수만 센다 */
+    const fcClickWindows = new Map();
     app.post('/api/live/fc-click', async (req, res) => {
+      /* 소속사에 보여 줄 숫자 — 로스터 아티스트만, IP당 분당 20회까지(부풀리기·저장소 증식 방지) */
+      const ipKey = String(req.ip || req.socket?.remoteAddress || '');
+      const now = Date.now(), w = fcClickWindows.get(ipKey);
+      if (w && now - w.at < 60_000) { if (++w.n > 20) return res.status(429).json({ error: 'too many requests', code: 'RATE_LIMITED' }); } else fcClickWindows.set(ipKey, { at: now, n: 1 });
+      if (fcClickWindows.size > 10_000) for (const [k, v] of fcClickWindows) { if (now - v.at >= 60_000 || fcClickWindows.size > 10_000) fcClickWindows.delete(k); if (fcClickWindows.size <= 5_000) break; }
       await fcClicks.ready();
-      const id = String(req.body?.artistId || '').slice(0, 80);
+      const rawId = typeof req.body?.artistId === 'string' ? req.body.artistId.slice(0, 80) : '';
+      const owner = rawId ? (await roster()).find((x) => x.id === rawId || (x.mergedIds || []).includes(rawId)) : null;
+      if (rawId && !owner) return res.status(404).json({ error: 'unknown artist', code: 'NOT_FOUND' });
+      const id = owner ? owner.id : '';
       const kind = req.body?.kind === 'sale' ? 'sale' : 'join';
       if (!id) return res.status(400).json({ error: 'artistId required', code: 'INVALID_INPUT' });
       const day = todayKst();
@@ -2064,7 +2121,12 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
       fcClicks.set(id, cur);
       res.json({ ok: true });
     });
-    app.get('/api/live/fc-referrals', wrap(async () => { await fcClicks.ready(); return { items: [...fcClicks.map].map(([artistId, v]) => ({ artistId, ...v })).sort((a, b) => (b.join + b.sale) - (a.join + a.sale)) }; }));
+    const adminOk = (req) => {
+      const want = String(process.env.LILAC_ADMIN_TOKEN || ''), got = String(req.get?.('x-lilac-admin-token') || '');
+      if (want.length < 32 || got.length !== want.length) return false;
+      return timingSafeEqual(Buffer.from(got), Buffer.from(want));
+    };
+    app.get('/api/live/fc-referrals', (req, res, next) => (adminOk(req) ? next() : res.status(403).json({ error: 'forbidden', code: 'FORBIDDEN' })), wrap(async () => { await fcClicks.ready(); return { items: [...fcClicks.map].map(([artistId, v]) => ({ artistId, ...v })).sort((a, b) => (b.join + b.sale) - (a.join + a.sale)) }; }));
   }
 
   /* 이미지 재확인 큐 상태(개수·사유만) — 테스트·상태 화면용 */

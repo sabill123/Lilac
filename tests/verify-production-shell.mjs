@@ -13,7 +13,7 @@ function environment(render) {
   const root = { children: [], replaceChildren(...els) { this.children = els; } };
   const context = { gen: 1, seg: () => ['concerts', 'tickets', ''], $: () => root,
     document: { createElement() { return { children: [], querySelector() { return this.children[0] || null; } }; } },
-    captureLocalView: () => () => {}, renderInto: render, userBusy: () => false, window: { scrollY: 340, scrollTo({ top }) { this.scrollY = top; } }, markPlaying() {}, refreshHome: async () => {}, console };
+    captureLocalView: () => () => {}, renderInto: render, userBusy: () => false, window: { scrollY: 340, scrollTo({ top }) { this.scrollY = top; } }, markPlaying() {}, watchTicketRoute() {}, refreshHome: async () => {}, console };
   vm.createContext(context);
   vm.runInContext(ts.transpileModule(soft, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, context);
   return { c: context, root };
@@ -41,9 +41,9 @@ await test('malformed hash percent encoding does not crash router', () => {
   vm.runInContext(ts.transpileModule(seg, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, c);
   assert.equal(c.seg()[1], '%E0%A4%A');
 });
-await test('3D is opt-in, home content has no reveal visibility dependency', () => {
+await test('home never mounts the removed 3D stage, content has no reveal visibility dependency', () => {
   const h = fs.readFileSync('frontend/src/app/pages/home.ts', 'utf8');
-  assert.ok(h.indexOf('mountStage3D(host') > h.indexOf("mode.addEventListener('click'"));
+  assert.ok(!h.includes('mountStage3D('));
   assert.ok(!h.includes("classList.add('rv')"));
   assert.ok(h.includes('!signal.aborted'));
 });

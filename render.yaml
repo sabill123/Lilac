@@ -7,7 +7,7 @@ services:
     plan: free
     region: singapore
     buildCommand: npm ci && npm ci --prefix backend
-    startCommand: node backend/server.mjs
+    startCommand: node --max-old-space-size=384 backend/server.mjs
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
@@ -22,4 +22,7 @@ services:
       - key: LILAC_ADMIN_TOKEN
         generateValue: true
       - key: DATABASE_URL
+        sync: false
+      # 설정하면 x-lilac-edge 헤더가 맞는 요청만 받는다(Vercel 엣지에서 붙임). 비워 두면 기존과 같다.
+      - key: LILAC_EDGE_SECRET
         sync: false

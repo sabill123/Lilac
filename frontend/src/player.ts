@@ -1,4 +1,6 @@
 import { api, esc, icon, me, needsLogin } from './api';
+/* style 속성용 이미지 주소: http(s)만, CSS 구문을 깨는 문자는 퍼센트 인코딩 */
+const cssUrl = (s: string | null | undefined) => { const v = String(s ?? ''); if (!/^https?:\/\//i.test(v) || /[\u0000-\u001f\u007f]/.test(v)) return 'none'; return `url("${v.replace(/["'()\\\s<>]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'))}")`; };
 import type { PlayableTrack } from './api';
 import { t } from './i18n';
 import { applyMarquee, bindDragReorder, openContextMenu } from './interactions';
@@ -125,7 +127,7 @@ function renderQueuePanel() {
   const row = (tr: PlayableTrack, i: number, now: boolean) => `
     <div class="q-row ${now ? 'now' : ''}" data-i="${i}">
       <span class="q-grip">${icon('i-grip', 'ic s')}</span>
-      <div class="q-art" style="background-image:url(${esc(tr.artwork || '')})">${now ? '' : `<span class="q-hover-play">${icon('i-play')}</span>`}</div>
+      <div class="q-art" style="background-image:${cssUrl(tr.artwork)}">${now ? '' : `<span class="q-hover-play">${icon('i-play')}</span>`}</div>
       <div class="q-meta"><div class="q-t">${esc(tr.title)}</div><div class="q-a">${esc(tr.artist)}</div></div>
       ${now ? `<span class="np-eq"><i></i><i></i><i></i></span>` : `<button class="q-x" data-x="${i}" title="제거">${icon('i-close')}</button>`}
     </div>`;
