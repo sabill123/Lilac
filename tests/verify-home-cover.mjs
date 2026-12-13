@@ -26,7 +26,7 @@ const MUTATIONS = {
   'readiness: stale preload may overwrite newer navigation': ['const apply=()=>{if(!live()||request!==token)return;', 'const apply=()=>{if(!live())return;'],
   'readiness: already-failed cached preload stays busy': ['if(image.naturalWidth)apply();else fail();return;', 'if(image.naturalWidth){apply();return;}'],
   'readiness: autoplay re-armed while a navigation is pending': ['||!ready||pending||', '||!ready||'],
-  'holds: automatic load commits despite holds at load time': ['if(automatic&&(paused||reduce.matches||!inView||document.hidden||hover||host.contains(document.activeElement)))', 'if(false)'],
+  'holds: automatic load commits despite holds at load time': ['if(automatic&&(paused||reduce.matches||!inView||document.hidden||hover||focusHolds()))', 'if(false)'],
   'ownership: portrait artistId not checked': ["p.artistId!==a.id||", ''],
   'ownership: portrait status/method not checked': ["p.status!=='verified'||p.method!=='official-profile'||", ''],
   'ownership: stale portrait (>24h) accepted': ['age>=86400000', 'age>=8640000000'],
@@ -469,7 +469,7 @@ await check('holds: hover, offscreen, hidden document and focus inside block aut
   m.io.emit(false); advance(cover.COVER_FRAME_MS*3); assert.equal(m.src(), A(0), 'Offscreen holds'); m.io.emit(true); advance(cover.COVER_FRAME_MS); assert.equal(m.src(), P(1));
   fakeDocument.hidden = true; advance(cover.COVER_FRAME_MS*3); assert.equal(m.src(), P(1), 'Hidden document holds'); fakeDocument.hidden = false; advance(cover.COVER_FRAME_MS); assert.equal(m.src(), A(1));
   m.tabs()[0].focus(); advance(cover.COVER_FRAME_MS*3); assert.equal(m.src(), A(1), 'Focus inside holds'); fakeDocument.activeElement = new El('button'); advance(cover.COVER_FRAME_MS); assert.equal(m.src(), P(2));
-  assert.ok(m.io.targets.includes(m.host));
+  assert.ok(m.io.targets.includes(m.visual), 'Only the visible stage, not the source area below, drives autoplay');
 });
 await check('holds: conditions that start while the automatic target is loading defer the commit', () => {
   const cases = { hover: m => m.host.dispatchEvent(new Event('pointerenter')), offscreen: m => m.io.emit(false), hidden: () => { fakeDocument.hidden = true; }, focus: m => m.tabs()[0].focus() };
@@ -488,7 +488,7 @@ await check('holds: pause stops autoplay (and a pending automatic step) with hon
   settle(A(0)); assert.equal(m.src(), P(0), 'Late automatic load after pause does not advance');
   advance(10000); assert.equal(m.src(), P(0));
   settle(P(1)); m.tabs()[1].click(); assert.equal(m.src(), P(1), 'Manual navigation works while paused'); advance(10000); assert.equal(m.src(), P(1), 'and does not resume autoplay');
-  m.motion.click(); assert.equal(m.armed(), 1); assert.match(m.motion.innerHTML, /i-pause/); settle(A(1)); advance(cover.COVER_FRAME_MS); assert.equal(m.src(), A(1));
+  m.motion.focus(); m.motion.click(); assert.equal(m.armed(), 1); assert.match(m.motion.innerHTML, /i-pause/); settle(A(1)); advance(cover.COVER_FRAME_MS); assert.equal(m.src(), A(1));
   setLocale('ja'); const j = loadedFixture(); j.motion.click(); assert.equal(j.motion.getAttribute('aria-label'), '自動再生を再開');
 });
 await check('holds: pause or reduced-motion change does not cancel a pending MANUAL navigation', () => {
@@ -513,7 +513,7 @@ await check('restart suppressed while pending: pause/resume during a pending ste
 });
 
 /* ================= actual mount: parallax and lifecycle ================= */
-await check('calm pointer behavior: touch and mouse never tilt, schedule rAF or write parallax styles', () => {
+await check('base carousel without enhancements: pointer events never start effects', () => {
   const m=loadedFixture();for(const type of ['touch','mouse'])for(const x of [0,500,1000])pointer(m.visual,'pointermove',{pointerType:type,clientX:x,clientY:300});assert.equal(frames.size,0);assert.equal(m.visual.style.getPropertyValue('--px'),'');assert.equal(m.visual.style.getPropertyValue('--py'),'');m.ctrl.abort();assert.equal(frames.size,0);
 });
 await check('lifecycle: abort clears timer, observer, preload sources and every listener', () => {
@@ -541,7 +541,7 @@ const decl = (rules, prop) => rules.flatMap(r => r.nodes.filter(n => n.type === 
 const isCover = s => s.split(',').some(part => /(?:^|[ >])\.?(?:home-cover|cover-intro|cover-visual|cover-belt|cover-navigation)$/.test(part.trim()));
 await check('css: previous edge-to-edge photo composition, not the discarded framed sheet',()=>{const at=x=>rulesOf(homeCss,s=>s.trim()===x),page=at('.page.is-home');assert.ok(decl(page,'max-width').some(d=>d.value==='none'));assert.ok(decl(page,'padding').some(d=>d.value==='0 0 96px'));const host=at('.page.is-home > section.home-cover');assert.ok(decl(host,'width').some(d=>d.value==='100%'));assert.ok(decl(host,'display').some(d=>d.value==='grid'));assert.ok(decl(at('.cover-visual'),'height').some(d=>/100svh/.test(d.value)));assert.ok(decl(at('.cover-visual'),'grid-area').some(d=>d.value==='1/1'));assert.doesNotMatch(cover.homeCoverHtml(pairs()),/cover-image-frame|cover-nav-head/)});
 await check('css: overlay retained with smaller type, no name box and no green CTA',()=>{const at=x=>rulesOf(homeCss,s=>s.trim()===x);assert.ok(decl(at('.cover-copy'),'position').some(d=>d.value==='absolute'));assert.ok(decl(at('.cover-name'),'font-size').some(d=>d.value==='clamp(38px,4.5vw,68px)'));assert.ok(decl(at('.cover-name'),'background').some(d=>d.value==='none'));assert.ok(decl(at('.cover-tour'),'font-size').some(d=>d.value==='15px'));assert.ok(decl(at('.cover-community'),'background').some(d=>d.value==='#e8daf4'));assert.ok(decl(at('.cover-community'),'min-height').some(d=>d.value==='44px'));assert.ok(decl(at('.cover-name'),'overflow-wrap').some(d=>d.value==='anywhere'))});
-await check('css: static full-bleed profiles, uncropped secondary, no WebGL/parallax, reduced-motion support',()=>{const at=x=>rulesOf(homeCss,s=>s.trim()===x);for(const[prop,val]of [['object-fit','cover'],['width','100%'],['height','100%'],['transform','none']])assert.ok(decl(at('.cover-photo'),prop).some(d=>d.value===val),prop);assert.ok(decl(at('.cover-photo.is-poster'),'object-fit').some(d=>d.value==='contain'));assert.doesNotMatch(read('../frontend/src/app/pages/home-cover.ts'),/mountHeroScene|addEventListener\('pointermove'/);const reduced=[];homeCss.walkAtRules('media',a=>{if(/prefers-reduced-motion/.test(a.params))a.walkRules(r=>reduced.push(r))});assert.ok(reduced.some(r=>r.selector==='.cover-photo'&&r.nodes.some(n=>n.prop==='animation'&&n.value==='none')))});
+await check('base CSS: full-bleed profiles, uncropped secondary and reduced motion before enhancements',()=>{const at=x=>rulesOf(homeCss,s=>s.trim()===x);for(const[prop,val]of [['object-fit','cover'],['width','100%'],['height','100%'],['transform','none']])assert.ok(decl(at('.cover-photo'),prop).some(d=>d.value===val),prop);assert.ok(decl(at('.cover-photo.is-poster'),'object-fit').some(d=>d.value==='contain'));assert.doesNotMatch(read('../frontend/src/app/pages/home-cover.ts'),/mountHeroScene|addEventListener\('pointermove'/);const reduced=[];homeCss.walkAtRules('media',a=>{if(/prefers-reduced-motion/.test(a.params))a.walkRules(r=>reduced.push(r))});assert.ok(reduced.some(r=>r.selector==='.cover-photo'&&r.nodes.some(n=>n.prop==='animation'&&n.value==='none')))});
 await check('css: artist choice stays at photo bottom, compact tabs or native mobile select',()=>{const at=x=>rulesOf(homeCss,s=>s.trim()===x);assert.ok(decl(at('.cover-navigation'),'grid-area').some(d=>d.value==='1/1'));assert.ok(decl(at('.cover-navigation'),'align-self').some(d=>d.value==='end'));assert.ok(decl(at('.cover-tabs'),'display').some(d=>d.value==='flex'));assert.ok(decl(at('.cover-tabs'),'display').some(d=>/max-width:760px/.test(d.media)&&d.value==='none'));assert.ok(decl(at('.cover-mobile-select'),'display').some(d=>/max-width:760px/.test(d.media)&&d.value==='block'));assert.match(cover.homeCoverHtml(pairs()),/<select data-cover-select/);assert.equal((cover.homeCoverHtml(pairs()).match(/class="media cover-tab-photo"/g)||[]).length,1)});
 
 /* ---------- report + negative controls ---------- */

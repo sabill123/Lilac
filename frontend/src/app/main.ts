@@ -47,6 +47,7 @@ import './home-v2.css';
 import { renderHowto } from './pages/howto';
 import { navEnter, navRestoreScroll } from './nav-memory';
 /* 리뉴얼 층은 맨 마지막에 — 앞선 층의 버튼·칩·커뮤니티 표현을 정리한다 */
+import './cover-stage.css';
 import './renewal.css';
 
 type SiteModule = typeof import('../site');
