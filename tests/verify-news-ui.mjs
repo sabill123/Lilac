@@ -17,6 +17,7 @@ async function run(source=original){
  '../state':{state:{edition:'kr'}},'../i18n':{t:k=>k,getLocale:()=>locale},
  '../ui':{esc:x=>String(x),skeletonRows:()=>'',errorState:()=>'<div>retry</div>',emptyState:()=>'<div>empty</div>',freshness:()=>''},
  '../cards':{newsRow:n=>'<li data-news="'+n.id+'"></li>',artistCard:()=>'<a>Artist A</a>'},
+ '../nav-memory':{listMemory:(_name,init)=>Object.assign({...init},{save(){}})},
  };
  const ctx=vm.createContext({console});const exports={};vm.runInContext('(function(exports,require){'+ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText+'\n})',ctx)(exports,n=>{if(!(n in dependencies))throw Error(n);return dependencies[n];});
  await exports.renderNews(root,()=>live);

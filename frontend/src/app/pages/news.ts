@@ -1,4 +1,5 @@
 import { api } from '../../api';
+import { listMemory } from '../nav-memory';
 import { state } from '../state';
 import { t, getLocale } from '../i18n';
 import { esc, skeletonRows, errorState, emptyState, freshness } from '../ui';
@@ -33,9 +34,11 @@ export async function renderNews(root: HTMLElement, alive: () => boolean) {
   }
   if (!alive()) return;
 
-  let topic = '';
-  let artist = '';
-  let shown = 8;
+  /* 기사를 보고 돌아왔을 때 고른 주제·아티스트와 펼친 개수를 그대로 둔다 */
+  const mem = listMemory('news', { topic: '', artist: '', shown: 8 });
+  let topic = (TOPICS as readonly string[]).includes(mem.topic) ? mem.topic : '';
+  let artist = mem.artist && items.some((x) => (x.artistIds || []).includes(mem.artist)) ? mem.artist : '';
+  let shown = Math.max(8, mem.shown);
   const counts = Object.fromEntries(TOPICS.map((k) => [k, items.filter((x) => x.topics.includes(k)).length]));
   const tools = root.querySelector<HTMLElement>('#nTools')!;
   tools.innerHTML = `<div class="chips" role="group" aria-label="${esc(t('n.title'))}">
@@ -55,6 +58,7 @@ export async function renderNews(root: HTMLElement, alive: () => boolean) {
   const more = root.querySelector<HTMLButtonElement>('#nMore')!;
   const count = root.querySelector<HTMLElement>('#nCount')!;
   const paint = () => {
+    Object.assign(mem, { topic, artist, shown }); mem.save();
     let rows = items;
     if (topic) rows = rows.filter((x) => x.topics.includes(topic));
     if (artist) rows = rows.filter((x) => x.artistIds.includes(artist));
@@ -69,6 +73,8 @@ export async function renderNews(root: HTMLElement, alive: () => boolean) {
     more.hidden = n >= rows.length;
     more.textContent = getLocale() === 'ja' ? 'ニュースをもっと見る' : '소식 더 보기';
   };
+  tools.querySelectorAll<HTMLButtonElement>('[data-topic]').forEach((b) => { const on = (b.dataset.topic || '') === topic; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+  side.querySelectorAll<HTMLButtonElement>('[data-artist]').forEach((b) => { const on = !!artist && b.dataset.artist === artist; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
   paint();
   root.querySelector('#nReset')?.addEventListener('click', () => {
     topic = ''; artist = ''; shown = 8;

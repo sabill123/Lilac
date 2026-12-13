@@ -122,7 +122,7 @@ function sourceLink(url: unknown, label: string, trusted = true): string {
 }
 export function assistanceHtml(ctx: AssistanceContext): string {
   const l = (ko: string, ja: string) => localized(ko, ja);
-  return `<section class="assistance" data-assistance aria-label="${l('가입·구매 도우미', '入会・購入サポート')}">
+  return `<section class="assistance" data-assistance aria-label="${l('가입·주문 입력 도우미', '入会・注文の入力サポート')}">
     <header class="assist-head"><h2>${l(ctx.kind === 'fanclub' ? '가입 조건, 원문부터 함께 읽어요' : '구매 조건, 원문부터 함께 읽어요', ctx.kind === 'fanclub' ? '入会条件を、原文から一緒に' : '購入条件を、原文から一緒に')}</h2><p>${[...new Set([ctx.artistName,ctx.title].filter(Boolean))].map(escape).join(' · ')}</p></header>
     <div class="assist-actions"><button type="button" class="assist-primary" data-a="collect">${l('현재 공개 원문 확인', '現在の公開原文を確認')}</button>${sourceLink(ctx.url, l('공식 원문 열기', '公式原文を開く'), ctx.sourceTrusted !== false)}</div>
     <p class="assist-notice">${l('로그인 전 공개된 내용만 확인합니다. 로그인·본인 인증·결제는 공식 사이트에서 직접 진행하세요. 확인되지 않은 가입 자격이나 필수 항목은 추정하지 않습니다.', 'ログイン前の公開情報だけを確認します。ログイン・本人認証・決済は公式サイトで行ってください。未確認の入会資格や必須項目は推測しません。')}</p>

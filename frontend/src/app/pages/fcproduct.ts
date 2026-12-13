@@ -8,6 +8,8 @@ import { safeExternal } from './_safety';
  * 아래 고정 탭(가입 방법 · 요금·결제 · 유의사항 · 선행 접수 · 문의)과 단계별 실제 화면.
  * 값은 모두 팬클럽 가입 페이지에서 읽은 것. 모르는 값은 "가입 페이지 기준". 결제는 공식 사이트에서. */
 import { api } from '../../api';
+import { howtoBox } from './howto';
+import { themeAttrs } from '../artist-theme';
 import { state } from '../state';
 import { t, getLocale } from '../i18n';
 import { esc, icon, img, money, errorState, skeletonRows } from '../ui';
@@ -198,7 +200,7 @@ export async function renderFanclubProduct(root: HTMLElement, alive: () => boole
   const subtitle = (f.ogTitle || '').split(/[｜|]/).map((x) => x.trim()).find((x) => /FAN ?CLUB|FANCLUB|MEMBERSHIP|ファンクラブ/i.test(x) && x !== club) || `${aname} ${L.official}`;
 
   const assistanceContext:AssistanceContext={kind:'fanclub',artistId,artistName:aname,title:club,url:fc.entry||fc.home||'',image:image||undefined};
-  root.innerHTML = `<div class="page fcpd detail-fanclub">
+  root.innerHTML = `<div class="page fcpd detail-fanclub"${themeAttrs({ id: artistId, name: p.name })}>
     <nav class="crumbs" aria-label="breadcrumb"><a href="#/fanclub">${esc(L.crumbs)}</a>${icon('i-chev-r', 'ic xs')}<a href="#/artist/${encodeURIComponent(artistId)}">${esc(aname)}</a></nav>
     <section class="pdp">
       <div class="pdp-media">
@@ -243,6 +245,7 @@ export async function renderFanclubProduct(root: HTMLElement, alive: () => boole
         </li>`).join('')}</ol>
       </section>
       ${showPrep ? `<section class="pdp-sec" id="pdpPrep"><h2>${esc(L.prepH)}<span>${esc(L.prepSub)}</span></h2>${prepHtml(prepCards(feeFor, fx))}</section>` : ''}
+      <div class="fcp-howto">${howtoBox({ id: artistId, name: p.name, origin: (p as { origin?: string }).origin }, club)}</div>
       <section id="pdpAssist" class="pdp-sec"><h2>${ja?'条件確認後の入力サポート':'조건 확인 후 입력 도움'}</h2><p class="detail-boundary">${ja?'公開案内と端末内の入力補助です。入会資格の保証や公式サイトへの入力・送信は行いません。':'공개 안내 확인과 기기 내 입력 보조입니다. 가입 자격을 보증하거나 공식 사이트에 대신 입력·전송하지 않습니다.'}</p>${assistanceHtml(assistanceContext)}</section>
       <p class="pdp-change">${esc(L.nCheck)}</p>
       <section class="pdp-sec" id="pdpWin"><h2>${esc(L.tabWin)}</h2>${windows.length ? `<ul class="tlist">${windows.map((w) => fcWindowRow(w, { id: artistId, name: p.name })).join('')}</ul>` : `<p class="side-empty">${esc(t('fc.noWindows'))}</p>`}</section>

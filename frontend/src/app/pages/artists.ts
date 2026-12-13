@@ -16,6 +16,8 @@ import { displayName } from '../fcguide';
 import type { CmKey } from '../cm-i18n';
 import { nickHtml, when } from '../social';
 import { bindMarquee } from '../fx';
+import { themeAttrs, themeOf, themeLabel, refineThemeFromPhoto } from '../artist-theme';
+import { howtoBox } from './howto';
 
 const norm = (s: string) => s.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
 
@@ -114,19 +116,22 @@ export async function renderArtist(root: HTMLElement, alive: () => boolean, key:
   const tile = (sec: HubSection, label: string, value: string, sub: string) => '<button type="button" class="ah-tile" data-ah-jump="' + sec + '"><span class="ah-tile-k">' + esc(label) + '</span><b>' + esc(value) + '</b><span class="ah-tile-s">' + esc(sub) + '</span></button>';
   const tiles = [
     tile('shows', AL('다음 공연', '次の公演'), next ? (whenOf(next) || AL('일정 확인', '日程を確認')) : AL('예정 없음', '予定なし'), next ? (placeOf(next) || next.title) : AL('새 공연이 올라오면 여기 먼저 보여요', '新しい公演が出たらここに表示')),
-    tile('fanclub', AL('팬클럽', 'ファンクラブ'), openWin ? AL('선행·전용 접수 중', '先行受付中') : fc ? (fc.name || AL('공식 팬클럽', '公式ファンクラブ')) : AL('정보 확인 중', '確認中'), openWin ? (openWin.saleType || '') : AL('가입 조건·회비·입력 도움', '入会条件・会費・入力サポート')),
+    tile('fanclub', AL('팬클럽', 'ファンクラブ'), openWin ? AL('선행·전용 접수 중', '先行受付中') : fc ? (fc.name || AL('공식 팬클럽', '公式ファンクラブ')) : AL('정보 확인 중', '確認中'), openWin ? (openWin.saleType || '') : AL('가입 조건·회비·팬들이 쓴 가입 방법', '入会条件・会費・ファンの入会レポ')),
     tile('community', AL('커뮤니티', 'コミュニティ'), AL('팬들과 이야기하기', 'ファンと話す'), AL('후기·정보·질문·번역', 'レポ・情報・質問・翻訳')),
   ].join('');
-  root.innerHTML = '<div class="artist-hub detail-artist">'
+  const themeKey = { id: p.id, name: p.name, names: p.names };
+  const thLabel = themeLabel(themeOf(themeKey), getLocale() === 'ja');
+  root.innerHTML = '<div class="artist-hub detail-artist"' + themeAttrs(themeKey) + '>'
     + '<section class="ah-hero' + (verified ? ' is-photo' : ' is-soft') + '" aria-labelledby="ahName">'
     + (photo ? '<img class="ah-photo" src="' + esc(photo) + '" alt="' + esc(name) + (verified ? ' · ' + AL('공식 프로필 사진', '公式プロフィール写真') : '') + '" decoding="async" fetchpriority="high" referrerpolicy="no-referrer" data-ah-photo>' : '')
     + '<div class="ah-shade" aria-hidden="true"></div>'
     + '<div class="ah-copy">'
+    + (thLabel ? '<p class="ah-th">' + esc(AL(thLabel + ' 테마', thLabel + 'テーマ')) + '</p>' : '')
     + '<p class="ah-kicker">' + esc([origin, genreLabel(p.genre), p.operator].filter(Boolean).join(' · ')) + '</p>'
     + '<h1 id="ahName" data-public-name>' + esc(name) + '</h1>'
     + (altNames.length ? '<p class="ah-alt">' + esc(altNames.join(' · ')) + '</p>' : '')
     + '<div class="ah-actions"><a class="ah-cta" href="' + community + '">' + icon('i-users', 'ic xs') + AL('커뮤니티 가기', 'コミュニティへ') + '</a>'
-    + '<a class="ah-sub" href="' + joinHelp + '">' + AL('팬클럽 가입 도움', 'FC入会サポート') + '</a>' + followButton(followId, p.name, 'ah-follow') + '</div>'
+    + '<a class="ah-sub" href="' + joinHelp + '">' + AL('팬클럽 가입 방법', 'FC入会の方法') + '</a>' + followButton(followId, p.name, 'ah-follow') + '</div>'
     + (links.length ? '<ul class="ah-links">' + links.map(([k, v]) => '<li><a href="' + esc(safeExternal(v.url)) + '" target="_blank" rel="noopener noreferrer">' + esc(k === 'official' && getLocale() === 'ja' ? '公式サイト' : LINK_LABEL[k]) + icon('i-ext', 'ic xs') + '</a></li>').join('') + '</ul>' : '')
     + '</div>'
     + (verified && (p.photo as { sourceUrl?: string } | null)?.sourceUrl ? '<a class="ah-credit" href="' + esc(safeExternal((p.photo as { sourceUrl?: string }).sourceUrl || '')) + '" target="_blank" rel="noopener noreferrer">' + AL('사진: 공식 프로필', '写真：公式プロフィール') + '</a>' : '')
@@ -136,6 +141,7 @@ export async function renderArtist(root: HTMLElement, alive: () => boolean, key:
     + '<div class="ah-tiles">' + tiles + '</div>'
     + (p.id ? '<section class="sec ah-sec" id="ah-community"><div class="sec-head"><h2>' + esc(ct('gal', { name })) + '</h2><a class="more" href="' + community + '">' + ct('art.galleryGo') + icon('i-chev-r', 'ic xs') + '</a></div><div class="ar-gal">' + skeletonRows(4, 'sk-line') + '</div></section>' : '')
     + '<section class="sec ah-sec" id="ah-fanclub">' + (fanclubSection(p.fanclub, { id: p.id, name: p.name, photo }, fx) || '<div class="sec-head"><h2>' + AL('공식 팬클럽', '公式ファンクラブ') + '</h2></div>' + emptyState(AL('확인된 공식 팬클럽 정보가 아직 없어요. 공식 사이트에서 확인해 주세요.', '確認済みの公式ファンクラブ情報はまだありません。公式サイトでご確認ください。'))) + '</section>'
+    + '<div class="ah-howto">' + howtoBox({ id: p.id, name: p.name, origin: p.origin }, fc?.name || null) + '</div>'
     + '<section class="sec ah-sec" id="ah-shows"><div class="sec-head"><h2>' + t('a.shows') + '</h2><a class="more" href="#/concerts">' + AL('전체 공연', 'すべての公演') + icon('i-chev-r', 'ic xs') + '</a></div>' + (shows.length ? '<div class="grid-posters ah-posters">' + shows.map(posterCard).join('') + '</div>' : emptyState(t('a.noShows'))) + '</section>'
     + '<section class="sec ah-sec" id="ah-releases"><div class="sec-head"><h2>' + AL('발매·굿즈', 'リリース・グッズ') + '</h2><a class="more" href="#/goods?q=' + encodeURIComponent(p.names.find((n) => /[A-Za-z]/.test(n)) || p.name) + '">' + t('more') + icon('i-chev-r', 'ic xs') + '</a></div><div class="ah-releases" id="arReleases">' + skeletonRows(2, 'sk-square') + '</div><h3 class="ah-sub-h">' + t('a.goods') + '</h3><div class="grid-goods" id="arGoods">' + skeletonRows(4, 'sk-square') + '</div></section>'
     + '<div class="split"><section class="sec ah-sec" id="ah-news"><div class="sec-head"><h2>' + t('a.news') + '</h2></div><div id="arNews"><ul class="nlist">' + skeletonRows(5) + '</ul></div></section>'
@@ -143,6 +149,7 @@ export async function renderArtist(root: HTMLElement, alive: () => boolean, key:
     + (p.wiki ? '<section class="sec ah-sec about" id="ah-about"><div class="sec-head"><h2>' + t('a.about') + '</h2></div><p>' + esc(p.wiki.extract) + '</p><a class="muted small" href="' + esc(safeExternal(p.wiki.url)) + '" target="_blank" rel="noopener noreferrer">' + t('a.wiki') + icon('i-ext', 'ic xs') + '</a></section>' : '')
     + '</div></div>';
   bindFollow(root);
+  refineThemeFromPhoto(root.querySelector<HTMLElement>('.artist-hub'), photo);
   // 사진을 못 불러오면 빈 배경 대신 글자만 보이는 간결한 머리로 바꾼다
   root.querySelector<HTMLImageElement>('[data-ah-photo]')?.addEventListener('error', (e) => { const im = e.currentTarget as HTMLImageElement; im.closest('.ah-hero')?.classList.replace('is-photo', 'is-soft'); im.remove(); }, { once: true });
 

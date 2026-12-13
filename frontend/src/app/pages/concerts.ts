@@ -3,6 +3,7 @@
  *   → 추천(4열) → 지역(회색 띠, 지역 캡슐 탭, 4열 격자).
  * 티켓 오픈 탭은 티켓링크 메인의 "티켓오픈"(5열, 오픈 시각을 강조색으로) 카드를 날짜별로 묶는다. */
 import { ticketDay } from './_safety';
+import { listMemory } from '../nav-memory';
 import { api } from '../../api';
 import { state } from '../state';
 import { t, getLocale } from '../i18n';
@@ -166,24 +167,29 @@ async function renderShows(root: HTMLElement, alive: () => boolean, body: HTMLEl
   const ord = (r: string) => { const i = REGION_ORDER.indexOf(r); return i < 0 ? 99 : i; };
   const regions = [...new Set(shows.map((x) => regionGroup(x)).filter(Boolean))].sort((a, b) => ord(a) - ord(b));
   const months = [...new Set(shows.map((x) => (x.startDate || '').slice(0, 7)).filter(Boolean))].sort();
-  let region = '';
-  let month = '';
-  let kind = '';
-  let q = '';
-  let shown = PAGE;
+  /* 상세를 보고 돌아왔을 때 고른 조건과 펼친 개수를 그대로 둔다 */
+  const mem = listMemory(`concerts.${tab}.${originMode}`, { region: '', month: '', kind: '', q: '', shown: PAGE });
+  let region = regions.includes(mem.region) ? mem.region : '';
+  let month = months.includes(mem.month) ? mem.month : '';
+  let kind = kinds.includes(mem.kind) ? mem.kind : '';
+  let q = mem.q;
+  let shown = Math.max(PAGE, mem.shown);
+  const keep = () => { Object.assign(mem, { region, month, kind, q, shown }); mem.save(); };
   allBox.innerHTML = `<div class="tl-inner">
     ${secHead(`${ja() ? '全公演' : '전체 공연'} <span class="tl-hl num" id="cCount"></span>`, { right: showOrigin ? dots([['default', t('c.onlyJp')], ['all', t('c.allVisiting')]], originMode, 'data-origin') : '' })}
-    <div class="tl-filter">${capsules([['', ja() ? 'すべて' : '전체', shows.length], ...regions.map((r) => [r, r, regionCount(r)] as [string, string, number])], '', 'data-region')}</div>
+    <div class="tl-filter">${capsules([['', ja() ? 'すべて' : '전체', shows.length], ...regions.map((r) => [r, r, regionCount(r)] as [string, string, number])], region, 'data-region')}</div>
     <div class="tl-filter">
-      ${dots([['', t('c.filter.allDates')], ...months.map((m) => [m, monthLabel(m)] as [string, string])], '', 'data-month')}
-      ${kinds.length > 1 ? dots([['', t('c.filter.allKinds')], ...kinds.map((k) => [k, t(`kind.${k}`)] as [string, string])], '', 'data-kind') : ''}
+      ${dots([['', t('c.filter.allDates')], ...months.map((m) => [m, monthLabel(m)] as [string, string])], month, 'data-month')}
+      ${kinds.length > 1 ? dots([['', t('c.filter.allKinds')], ...kinds.map((k) => [k, t(`kind.${k}`)] as [string, string])], kind, 'data-kind') : ''}
       ${SEARCH()}
     </div>
     <div id="cGrid"></div>
     ${unconfirmed.length ? `<details class="tl-details"><summary>${esc(t('c.unconfirmed', { n: unconfirmed.length }))}<span>${esc(t('c.unconfirmed.sub'))}</span></summary>${tlGrid(unconfirmed)}</details>` : ''}
     <div class="tl-note">${freshness(cache)}</div>
   </div>`;
+  if (q) allBox.querySelector<HTMLInputElement>('#cFind')!.value = q;
   const paint = () => {
+    keep();
     const rows = shows.filter((x) => (!region || regionGroup(x) === region) && (!month || (x.startDate || '').startsWith(month)) && (!kind || x.kind === kind) && (!q || norm(`${x.title} ${x.performer || ''} ${x.venue || ''}`).includes(norm(q))));
     allBox.querySelector('#cCount')!.textContent = String(rows.length);
     const grid = allBox.querySelector<HTMLElement>('#cGrid')!;
@@ -236,7 +242,7 @@ async function renderTickets(root: HTMLElement, alive: () => boolean, body: HTML
     <section class="tl-band tl-region-sec" id="tAll"><div class="tl-inner">
       ${secHead(`${ja() ? '販売スケジュール' : '예매 일정'} <span class="tl-hl num" id="cCount"></span>`, { right: showOrigin ? dots([['default', t('c.onlyJp')], ['all', t('c.allVisiting')]], originMode, 'data-origin') : '' })}
       <div class="tl-filter">${capsules(sides.filter((s) => s[2] > 0 || s[0] === ''), '', 'data-side')}</div>
-      <div class="tl-filter">${dots([['', t('c.filter.allDates')], ...months.map((m) => [m, monthLabel(m)] as [string, string])], '', 'data-month')}${SEARCH()}</div>
+      <div class="tl-filter">${dots([['', t('c.filter.allDates')], ...months.map((m) => [m, monthLabel(m)] as [string, string])], month, 'data-month')}${SEARCH()}</div>
       <div id="tDays"></div>
       <div class="tl-note">${freshness(cache)}</div>
     </div></section>`;
@@ -289,11 +295,13 @@ async function renderFestivals(root: HTMLElement, alive: () => boolean, body: HT
   const all = r.items.slice().sort((a, b) => (a.startDate || '9999').localeCompare(b.startDate || '9999'));
   const heroList = all.filter((x) => x.poster && x.posterKind !== 'artist' && (ed !== 'jp' || x.country === 'JP')).slice(0, 12);
   const crossList = all.filter(cross);
-  let country = ed === 'jp' ? 'JP' : '';
-  let month = '';
-  let q = '';
-  let shown = PAGE;
   const months = [...new Set(all.map((x) => (x.startDate || '').slice(0, 7)).filter(Boolean))].sort();
+  const mem = listMemory(`festivals.${ed}`, { country: ed === 'jp' ? 'JP' : '', month: '', q: '', shown: PAGE });
+  let country = ['', 'KR', 'JP'].includes(mem.country) ? mem.country : '';
+  let month = months.includes(mem.month) ? mem.month : '';
+  let q = mem.q;
+  let shown = Math.max(PAGE, mem.shown);
+  const keep = () => { Object.assign(mem, { country, month, q, shown }); mem.save(); };
   body.innerHTML = `
     ${heroList.length ? `<section class="tl-sec tl-hero-sec">${heroHtml(heroList, (f) => [`${cn((f as Fest).country || 'KR')} ${ja() ? 'フェス' : '페스티벌'}`, ddayText(f)].filter(Boolean))}</section>` : ''}
     ${crossList.length ? `<section class="tl-band tl-ranking-sec"><div class="tl-inner">${secHead(`${ja() ? '日韓クロス出演' : '한일 교차 출연'} <span class="tl-hl num">${crossList.length}</span>`, { desc: ja() ? '韓国フェスのJ-POP・日本フェスのK-POP出演' : '한국 페스티벌의 J-POP · 일본 페스티벌의 K-POP 출연' })}${tlGrid(crossList.slice(0, 10), { col5: true })}</div></section>` : ''}
@@ -306,7 +314,9 @@ async function renderFestivals(root: HTMLElement, alive: () => boolean, body: HT
     </div></section>`;
   bindHero(body, alive);
   const box = body.querySelector<HTMLElement>('#fAll')!;
+  if (q) box.querySelector<HTMLInputElement>('#cFind')!.value = q;
   const paint = () => {
+    keep();
     const rows = all.filter((x) => (!country || x.country === country) && (!month || (x.startDate || '').startsWith(month)) && (!q || norm(`${x.title} ${x.venue || ''} ${(x.lineup || []).map((l) => l.name).join(' ')}`).includes(norm(q))));
     box.querySelector('#cCount')!.textContent = String(rows.length);
     const grid = box.querySelector<HTMLElement>('#fGrid')!;

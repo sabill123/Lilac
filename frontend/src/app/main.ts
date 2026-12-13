@@ -44,6 +44,10 @@ import './server-clock.css';
 import { installContentLocalization } from './content-localization';
 import './content-localization.css';
 import './home-v2.css';
+import { renderHowto } from './pages/howto';
+import { navEnter, navRestoreScroll } from './nav-memory';
+/* 리뉴얼 층은 맨 마지막에 — 앞선 층의 버튼·칩·커뮤니티 표현을 정리한다 */
+import './renewal.css';
 
 type SiteModule = typeof import('../site');
 let sitePromise: Promise<SiteModule> | null = null;
@@ -55,6 +59,7 @@ const NAV = [
   { r: 'home', href: '#/', k: 'nav.home', ic: 'i-home' },
   { r: 'community', href: '#/community', k: 'cm.nav', ic: 'i-users' },
   { r: 'fanclub', href: '#/fanclub', k: 'nav.fanclub', ic: 'i-heart' },
+  { r: 'howto', href: '#/howto', k: 'howto', ic: 'i-info' },
   { r: 'assist', href: '#/assist', k: 'assist', ic: 'i-globe' },
   { r: 'concerts', href: '#/concerts', k: 'nav.concerts', ic: 'i-ticket' },
   { r: 'goods', href: '#/goods', k: 'nav.goods', ic: 'i-bag' },
@@ -66,7 +71,7 @@ const MOBILE_NAV = ['home', 'concerts', 'fanclub', 'community', 'my'];
 let contentLocalization:ReturnType<typeof installContentLocalization>|null=null;
 let cleanupHeaderClock: (()=>void)|undefined;
 let cleanupProductNavigation: (() => void) | undefined;
-const navLabel = (k: string) => (k === 'assist' ? (getLocale() === 'ja' ? '入会・購入サポート' : '가입·구매 도우미') : k === 'cm.nav' ? ct('nav') : t(k));
+const navLabel = (k: string) => (k === 'howto' ? (getLocale() === 'ja' ? '日韓ガイド' : '한일 길잡이') : k === 'assist' ? (getLocale() === 'ja' ? '入会・注文の入力サポート' : '가입·주문 입력 도우미') : k === 'cm.nav' ? ct('nav') : t(k));
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -85,7 +90,7 @@ function renderShell() {
     <div class="hdr-in">
       <a class="logo" href="#/" aria-label="Lilac">Lilac</a>
       <nav class="gnb" aria-label="${getLocale() === 'ja' ? 'メインメニュー' : '주 메뉴'}">
-        ${NAV.filter((n) => ['community', 'fanclub', 'concerts', 'goods'].includes(n.r)).map((n) => `<a href="${n.href}" data-r="${n.r}">${navLabel(n.k)}</a>`).join('')}
+        ${NAV.filter((n) => ['community', 'fanclub', 'howto', 'concerts', 'goods'].includes(n.r)).map((n) => `<a href="${n.href}" data-r="${n.r}">${navLabel(n.k)}</a>`).join('')}
       </nav>
       <form class="header-search" role="search"><label class="sr-only" for="headerQuery">${t('search.go')}</label>${icon('i-search')}<input id="headerQuery" name="q" type="search" maxlength="160" placeholder="${getLocale() === 'ja' ? 'アーティスト・公演を検索' : '아티스트·공연 검색'}" autocomplete="off"><button type="submit" aria-label="${t('search.go')}">${icon('i-chev-r', 'ic sm')}</button></form>
       ${productNavigationHtml([...NAV.map(n => ({ r: n.r, href: n.href, label: navLabel(n.k) })), { r: 'my', href: '#/my', label: t('nav.my') }, ...['guide', 'about', 'faq', 'terms', 'privacy', 'contact', 'status'].map(r => ({ r, href: `#/${r}`, label: t(r === 'guide' ? 'nav.guide' : `foot.${r}`) })), ...(!state.me ? [{ r: 'login', href: '#/login', label: t('nav.login') }] : [])], getLocale() === 'ja')}
@@ -202,6 +207,8 @@ async function route() {
   cleanupTicketBoundaries();
   document.querySelector<HTMLDialogElement>('#productMenu[open]')?.close();
   markRoute();
+  /* 방문 기록 항목에 번호를 매긴다 — 뒤로 가기로 돌아온 화면이면 그린 뒤 보던 위치로 되돌린다 */
+  const nav = navEnter();
   const my = ++gen;
   const alive = () => my === gen;
   const [s, a, b] = seg();
@@ -238,10 +245,10 @@ async function route() {
   markNav();
   window.scrollTo({ top: 0 });
   root.classList.remove('is-ready');
-  const titles: Record<string, string> = { '': t('nav.home'), concerts: t('nav.concerts'), news: t('nav.news'), assist: getLocale() === 'ja' ? '入会・購入サポート' : '가입·구매 도우미', fanclub: t('nav.fanclub'), guide: t('nav.guide'), goods: t('nav.goods'), chart: t('nav.chart'), artists: t('nav.artists'), artist: t('nav.artists'), my: t('nav.my'), login: t('auth.login'), signup: t('auth.signup'), search: t('search.go'), release: t('g.compare'), status: t('foot.status') };
+  const titles: Record<string, string> = { '': t('nav.home'), concerts: t('nav.concerts'), news: t('nav.news'), assist: getLocale() === 'ja' ? '入会・注文の入力サポート' : '가입·주문 입력 도우미', fanclub: t('nav.fanclub'), guide: t('nav.guide'), howto: getLocale() === 'ja' ? '日韓ガイド' : '한일 길잡이', goods: t('nav.goods'), chart: t('nav.chart'), artists: t('nav.artists'), artist: t('nav.artists'), my: t('nav.my'), login: t('auth.login'), signup: t('auth.signup'), search: t('search.go'), release: t('g.compare'), status: t('foot.status') };
   document.title = `${titles[s || ''] || 'Lilac'} · Lilac`;
   await renderInto(root, alive, s, a, b);
-  if (alive()) { root.classList.add('is-ready'); markPlaying(); watchTicketRoute(root); }
+  if (alive()) { root.classList.add('is-ready'); markPlaying(); watchTicketRoute(root); if (nav.back) navRestoreScroll(nav.y, alive); }
 }
 
 /* 경로 하나를 root에 그린다 — 보통 이동과 실시간 반영(화면 밖 그릇에 그린 뒤 바꿔 끼우기)이 같이 쓴다 */
@@ -257,6 +264,7 @@ async function renderInto(root: HTMLElement, alive: () => boolean, s: string, a:
       case 'concert': await renderConcertPage(root, alive, a); break;
       case 'fanclub': if (a) await renderFanclubProduct(root, alive, a); else await renderFanclubPage(root, alive); break;
       case 'guide': await renderGuide(root, a, b, alive); break;
+      case 'howto': await renderHowto(root, alive, a); break;
       case 'assist': await renderAssistance(root, alive); break;
       case 'goods': await renderGoods(root, alive); break;
       case 'release': await renderRelease(root, alive, a); break;
