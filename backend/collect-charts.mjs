@@ -199,8 +199,10 @@ export function parseOriconRank(h) {
  *  페이지네이션은 /rank/js/w/{날짜}/p/{n}/ 형식이라 1페이지에서 링크를 추출해 순회한다. */
 async function oriconJP(maxPages = 5) {
   const get = async (u) => {
-    const buf = await fetch(u, { headers: { 'user-agent': UA, 'accept-language': 'ja' } }).then((x) => x.arrayBuffer());
-    return new TextDecoder('shift_jis').decode(buf);
+    const x = await fetch(u, { headers: { 'user-agent': UA, 'accept-language': 'ja' } });
+    /* 2026-12: 오리콘이 자동 접근에 봇 확인 화면(403)을 돌려준다. 우회하지 않고, 상태 화면에 그 사유가 그대로 보이게 한다. */
+    if (!x.ok) throw new Error(x.status === 403 ? '오리콘이 자동 접근을 막고 있습니다(HTTP 403)' : `오리콘 응답 HTTP ${x.status}`);
+    return new TextDecoder('shift_jis').decode(await x.arrayBuffer());
   };
   const parse = parseOriconRank;
 
@@ -216,7 +218,9 @@ async function oriconJP(maxPages = 5) {
       await sleep(500);
       push(parse(await get('https://www.oricon.co.jp' + p)));
     }
-  } catch { /* 부분 수집 허용 */ }
+  } catch (e) {
+    if (!out.length) throw e; /* 한 곡도 못 모았으면 사유를 알린다. 일부라도 모았으면 부분 수집 허용 */
+  }
   return out.sort((a, b) => a.rank - b.rank);
 }
 
