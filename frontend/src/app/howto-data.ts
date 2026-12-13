@@ -3,6 +3,7 @@
  * Lilac 은 정보 공유 커뮤니티다. 예매·가입·결제를 대신하지 않고, 여기서는 "어디에 방법이 적혀 있는지"만 알려 준다.
  *  · SOURCES: 검색으로 찾아 주소가 열리는 것을 확인한 글·영상(확인일 CHECKED). 제목·작성자·날짜는 원문 그대로(제목의 그림 문자만 뺐다).
  *    내용의 정확성은 Lilac 이 보증하지 않는다. 판매자가 쓴 홍보성 글, 대리 구매·우회 가입을 권하는 글은 넣지 않았다.
+ *    티켓 재판매·대행 업체가 운영하는 사이트의 글도 넣지 않는다(tests/verify-renewal.mjs 의 차단 목록으로 다시 들어오지 않게 막는다).
  *  · searchLinks(): 어떤 아티스트·팬클럽 이름이 와도 네이버 블로그·카페·유튜브·X·note 검색 주소를 만들어 준다.
  *    새 아티스트가 로스터에 들어와도 따로 손댈 것이 없다. */
 
@@ -41,7 +42,6 @@ export const SOURCES: HowtoSource[] = [
   /* ── 한국 → 일본: 예매 방식·해외 판매 ── */
   { dir: 'kr2jp', topic: 'ticket', kind: 'site', lang: 'ko', title: '일본 콘서트 예매 사이트 비교', by: '우사기 팔레트', url: 'https://usagipalette.com/guide/japan-concert-tickets', date: '2026-11-04' },
   { dir: 'kr2jp', topic: 'ticket', kind: 'site', lang: 'ko', title: '티켓피아와 로손티켓 해외 예매', by: '우사기 팔레트', url: 'https://usagipalette.com/guide/pia-lawson', date: '2026-11-04' },
-  { dir: 'kr2jp', topic: 'ticket', kind: 'site', lang: 'ko', title: '외국인의 일본 공연 티켓 구매 가이드: 예매 자격부터 수령까지', by: 'TIXVOY', url: 'https://tixvoy.com/ko/news/japan-concert-tickets-foreigners-guide', date: '2026-03-06' },
   { dir: 'kr2jp', topic: 'ticket', kind: 'site', lang: 'ko', title: '초보자를 위한 일본에서 콘서트 또는 라이브 음악 공연 티켓을 구입하는 방법에 대한 완전한 가이드', by: 'FUN! JAPAN', url: 'https://www.fun-japan.jp/ko/articles/13377', date: '2025-06-22' },
   { dir: 'kr2jp', topic: 'ticket', kind: 'blog', lang: 'ko', title: '일본 밴드 공연 예매부터 (라이브클럽) 관람까지 HOW TO (25.02 수정)', by: 'postype telefaster', url: 'https://www.postype.com/@telefaster/post/16578745', date: '2024-04-08' },
   { dir: 'kr2jp', topic: 'ticket', kind: 'blog', lang: 'ko', title: '일본 여행 공연 티켓 예매 방법: 조성진·임윤찬 일본 공연 예매처별 가이드', by: '티스토리 sabuzaksue', url: 'https://sabuzaksue.tistory.com/13', date: '2026-05-08' },
@@ -51,10 +51,8 @@ export const SOURCES: HowtoSource[] = [
   { dir: 'kr2jp', topic: 'ticket', kind: 'youtube', lang: 'en', title: 'How to buy concert tickets in Japan', by: 'GG Charlie', url: yt('O5XTknaPWgQ'), date: '2025-01-23' },
 
   /* ── 한국 → 일본: 표 받기·입장 ── */
-  { dir: 'kr2jp', topic: 'entry', kind: 'site', lang: 'ko', title: '일본 편의점 티켓 수령: 발행처·지정 매장·발권 기간 확인 가이드', by: 'TIXVOY', url: 'https://tixvoy.com/ko/news/japan-konbini-ticket-pickup-guide', date: '2026-03-30' },
   { dir: 'kr2jp', topic: 'entry', kind: 'youtube', lang: 'ko', title: '일본에 오는 플리에게 1탄 | 로손에서 플레이브 일본 콘서트 티켓 발권하는법', by: '캄파 Campa', url: 'https://www.youtube.com/shorts/To2XnBkHEWc', date: '2025-10-26' },
   { dir: 'kr2jp', topic: 'entry', kind: 'youtube', lang: 'ko', title: '일본콘서트 패밀리마트 티켓 발권방법', by: 'Partyit', url: yt('FPIHqumsfVM'), date: '2023-09-21' },
-  { dir: 'kr2jp', topic: 'entry', kind: 'site', lang: 'en', title: 'AnyPASS: What You Need To Know About the Digital Ticket App', by: 'Japan Concert Tickets', url: 'https://www.japanconcerttickets.com/anypass-app', date: '2024-02-02' },
 
   /* ── 日本 → 韓国: Weverse メンバーシップ・FC入会 ── */
   { dir: 'jp2kr', topic: 'fc', kind: 'blog', lang: 'ja', title: 'Weverse Membershipの違い【2026年】JAPAN・GLOBALの選び方と更新方法', by: '韓国語勉強サイト (ohsumishoten)', url: 'https://ohsumishoten.com/k-pop/weverse-membership-japan-global', date: '2026-10-16' },

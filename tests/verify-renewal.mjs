@@ -23,12 +23,15 @@ const H = load('howto-data.ts');
 {
   const urls = new Set();
   const banned = /대리\s*구매|구매\s*대행|양도|티켓\s*팝니다|代行|譲ります|転売/;
+  /* 티켓 재판매·구매 대행 업체가 운영하는 사이트 — 정보 글이라도 싣지 않는다 */
+  const resaleHosts = /(^|\.)(tixvoy\.com|japanconcerttickets\.com|viagogo\.[a-z.]+|stubhub\.[a-z.]+|ticketjam\.jp|ticket\.co\.jp|buyee\.jp|zenmarket\.jp|ticketbay\.co\.kr)$/;
   for (const s of H.SOURCES) {
     assert.match(s.url, /^https:\/\/[^\s]+$/, `https 주소: ${s.url}`);
     assert.ok(!urls.has(s.url), `중복 주소: ${s.url}`); urls.add(s.url);
     assert.ok(['kr2jp', 'jp2kr'].includes(s.dir) && s.title.trim() && s.by.trim(), `필수 값: ${s.url}`);
     if (s.date) assert.match(s.date, /^\d{4}-\d{2}(-\d{2})?$/, `날짜 형식: ${s.url}`);
     assert.ok(!banned.test(s.title), `대행·양도 글은 싣지 않는다: ${s.title}`);
+    assert.ok(!resaleHosts.test(new URL(s.url).hostname), `재판매·대행 업체 사이트는 싣지 않는다: ${s.url}`);
     assert.ok(!/\p{Extended_Pictographic}/u.test(s.title + s.by), `그림 문자 없음: ${s.title}`);
     if (s.kind === 'youtube') assert.match(s.url, /^https:\/\/www\.youtube\.com\/(watch\?v=|shorts\/)[\w-]{11}$/, `유튜브 주소: ${s.url}`);
   }
