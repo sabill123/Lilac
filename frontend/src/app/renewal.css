@@ -400,7 +400,7 @@ a.pg-b:hover { background: var(--rn-bg-3); color: var(--rn-ink); }
 .hw-dir a.on b { color: #fff; }
 .hw-note { display: flex; gap: 8px; max-width: 86ch; margin: 20px 0 0; font-size: 13px; line-height: 1.65; color: var(--rn-ink-3); }
 .hw-note .ic { flex: none; width: 14px; height: 14px; margin-top: 3px; }
-.hw-bar { position: sticky; top: var(--hdr-total, 73px); z-index: 15; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 28px calc(var(--pad) * -1) 0; padding: 10px var(--pad); background: rgb(255 255 255 / .94); backdrop-filter: saturate(1.2) blur(8px); border-block: 1px solid var(--rn-line); }
+.hw-bar { position: sticky; top: var(--hdr-total, 73px); z-index: 15; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 28px calc(var(--pad) * -1) 0; padding: 10px var(--pad); background: #fff; border-block: 1px solid var(--rn-line); }
 .hw-toc { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
 .hw-toc::-webkit-scrollbar { display: none; }
 .hw-toc button { flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 0; border-radius: var(--rn-r-pill); background: transparent; font: inherit; font-size: 14px; font-weight: 650; color: var(--rn-ink-2); cursor: pointer; white-space: nowrap; }
