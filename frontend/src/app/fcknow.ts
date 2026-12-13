@@ -301,7 +301,7 @@ export function prepCards(fee: { v: number; per: 'y' | 'm'; cur?: 'JPY' | 'USD' 
 }
 
 export function prepHtml(cards: PrepCard[]) {
-  return `<div class="fck-prep">${cards.map((c, i) => `<details class="fck-card"${i === 0 ? ' open' : ''}><summary><span>${String(i + 1).padStart(2, '0')}</span>${esc(c.h)}${icon('i-chev-r', 'ic xs')}</summary>
+  return `<div class="fck-prep">${cards.map((c, i) => `<details class="fck-card"${i === 0 ? ' open' : ''}><summary>${esc(c.h)}${icon('i-chev-r', 'ic xs')}</summary>
     <ul>${c.items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
     <p class="fck-src">출처 ${c.src.map((s) => `<a href="${esc(safeExternal(s.url))}" target="_blank" rel="noopener">${esc(s.ko)}${icon('i-ext', 'ic xs')}</a>`).join('')}</p>
   </details>`).join('')}</div>`;

@@ -15,7 +15,7 @@ import { artistName, posterCard } from '../cards';
 import type { Concert } from '../cards';
 import { bindComments, commentsHtml, when, linkify, openShare, shareUrl, loginHref, copyText, avatar } from '../social';
 import type { Cmt } from '../social';
-import { themeAttrs, themeOf, themeLabel, refineThemeFromPhoto } from '../artist-theme';
+import { themeAttrs, refineThemeFromPhoto } from '../artist-theme';
 import { pagerHtml } from '../pager';
 import { howtoBox } from './howto';
 import '../community-artist.css';
@@ -40,10 +40,10 @@ const GENERAL = ['free', 'ticket', 'fanclub'];
 /* 카드/목록 보기 — 기기에 기억 */
 type View = 'cards' | 'rows';
 const VIEW_KEY = 'lilac.fb.view';
-const getView = (): View => { try { return localStorage.getItem(VIEW_KEY) === 'rows' ? 'rows' : 'cards'; } catch { return 'cards'; } };
+const getView = (): View => { try { return localStorage.getItem(VIEW_KEY) === 'cards' ? 'cards' : 'rows'; } catch { return 'rows'; } };
 const setView = (v: View) => { try { localStorage.setItem(VIEW_KEY, v); } catch { /* 저장 못 해도 보기는 바뀐다 */ } };
 const viewToggle = (v: View) => `<div class="fb-seg" role="group" aria-label="${esc(L('보기 방식', '表示'))}">
-  <button type="button" data-view="cards" aria-pressed="${v === 'cards'}" aria-label="${esc(L('카드로 보기', 'カード表示'))}">${icon('i-grid', 'ic')}</button>
+  <button type="button" data-view="cards" aria-pressed="${v === 'cards'}" aria-label="${esc(L('본문 미리보기', '本文をプレビュー'))}">${icon('i-grid', 'ic')}</button>
   <button type="button" data-view="rows" aria-pressed="${v === 'rows'}" aria-label="${esc(L('목록으로 보기', 'リスト表示'))}">${icon('i-rows', 'ic')}</button></div>`;
 function bindView(root: HTMLElement) {
   root.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => b.addEventListener('click', () => {
@@ -68,50 +68,33 @@ export async function renderCommunity(root: HTMLElement, alive: () => boolean, a
 /* ---------- 조각 ---------- */
 const who = (x: { nick: string; anon: boolean; tag: string | null }) => `<b class="fb-by who-n">${esc(x.nick)}${x.tag ? `<em>(${esc(x.tag)})</em>` : ''}</b>`;
 const headTag = (h: string) => `<span class="fb-tag is-${esc(h)}">${esc(ct(`h.${h}` as CmKey))}</span>`;
-const HAS_URL = /https?:\/\/\S+/;
-
 function card(r: Row, { showGallery = false, bestMin = 3 } = {}) {
   const href = `#/community/${enc(r.board)}/${r.no}`;
   const th = r.thumbs?.[0];
-  const g = r.gallery;
-  return `<article class="fb-post" data-head="${esc(r.head)}">
-    <div class="fb-post-meta">${headTag(r.head)}${r.up >= bestMin ? `<span class="fb-best">${ct('gal.best')}</span>` : ''}
-      ${showGallery && g ? `<a class="fb-post-gal${g.artist ? '' : ' is-general'}" href="${galHref(r.board)}"${g.artist ? themeAttrs(g.artist) : ''}>${g.artist ? img(photoOf(g.artist), '', 'round', { ratio: '1/1', initial: g.artist.name }) : ''}<span>${esc(gname(g))}</span></a>` : ''}
-      ${who(r)}<time datetime="${esc(r.at)}">${esc(when(r.at))}</time></div>
-    <a class="fb-post-main" href="${href}">
-      <div><h3>${esc(r.title)}</h3>${r.excerpt ? `<p>${esc(r.excerpt)}</p>` : ''}</div>
-      ${th ? `<span class="fb-thumb"><img src="${esc(th.src)}" alt="" loading="lazy" decoding="async">${(r.imgCount || 0) > 1 ? `<b>${r.imgCount}</b>` : ''}</span>` : ''}
-    </a>
-    <div class="fb-post-foot"><a href="${href}" aria-label="${esc(ct('post.up'))} ${r.up}">${icon('i-up', 'ic')}<span>${r.up}</span></a><a href="${href}#cmts" aria-label="${esc(L('댓글', 'コメント'))} ${r.cmt}">${icon('i-comment', 'ic')}<span>${r.cmt}</span></a><span>${ct('post.views')} ${r.views}</span>${r.excerpt && HAS_URL.test(r.excerpt) ? `<span class="fb-haslink">${icon('i-link', 'ic')}${esc(L('링크 있음', 'リンクあり'))}</span>` : ''}</div>
+  const label = showGallery && r.gallery ? gname(r.gallery) : ct(`h.${r.head}` as CmKey);
+  return `<article class="fb-post">
+    ${showGallery ? `<a class="fb-origin" href="${galHref(r.board)}">${esc(label)}</a>` : headTag(r.head)}
+    <a class="fb-post-main" href="${href}"><div><h3>${esc(r.title)}${r.img ? icon('i-image','ic xs') : ''}${r.cmt ? ` <span class="fb-replies" aria-label="${L('댓글','コメント')} ${r.cmt}">[${r.cmt}]</span>` : ''}</h3>${r.excerpt ? `<p>${esc(r.excerpt)}</p>` : ''}</div>
+      ${th ? `<img class="fb-thumb" src="${esc(th.src)}" alt="" loading="lazy" decoding="async">` : ''}</a>
+    <div class="fb-post-meta">${who(r)}<time datetime="${esc(r.at)}">${esc(when(r.at))}</time><span>${ct('post.views')} ${r.views}</span>${r.up ? `<span class="${r.up >= bestMin ? 'best' : ''}">${ct('post.up')} ${r.up}</span>` : ''}</div>
   </article>`;
 }
 
 function cover(b: Board, tab: 'feed' | 'best' | 'post' | 'write') {
-  const a = b.artist;
-  const ph = photoOf(a);
-  const th = a ? themeOf(a) : null;
-  const label = th ? themeLabel(th, getLocale() === 'ja') : '';
-  return `<header class="fb-cover${a ? ' is-artist' : ' is-general'}"${a ? themeAttrs(a) : ''}${ph ? ` data-photo="${esc(ph)}"` : ''}>
-    <div class="fb-cover-art">${ph ? `<span class="bg" style="background-image:url('${esc(ph).replace(/'/g, '%27')}')"></span>` : ''}${label ? `<span class="fb-cover-th">${esc(L(`${label} 테마`, `${label}テーマ`))}</span>` : ''}</div>
-    <div class="fb-cover-bar">
-      ${a ? img(ph, '', 'round fb-cover-av', { ratio: '1/1', initial: a.name }) : `<span class="fb-cover-av is-g" aria-hidden="true">${esc(gname(b).slice(0, 1))}</span>`}
-      <div class="fb-cover-id">
-        <h1><a href="${galHref(b.id)}">${esc(gname(b))}</a></h1>
-        <p>${b.kind === 'general' ? esc(ct(`g.${b.id}.d` as CmKey)) : esc(ct('cv.kind'))}${typeof b.posts === 'number' ? ` · ${ct('gal.posts', { n: b.posts })}` : ''}</p>
-      </div>
-      <div class="fb-cover-acts">
-        <a class="btn btn-solid" href="#/community/${enc(b.id)}/write">${icon('i-pen', 'ic xs')}${ct('gal.write')}</a>
-        <button type="button" class="btn btn-line icon-sq" data-copy-gal aria-label="${ct('gal.copy')}">${icon('i-link', 'ic')}</button>
-        <button type="button" class="btn btn-line icon-sq" data-rules aria-label="${ct('gal.rules')}">${icon('i-info', 'ic')}</button>
-      </div>
+  const a = b.artist, ph = photoOf(a), small = tab === 'post' || tab === 'write';
+  const tag = tab === 'post' ? 'strong' : 'h1';
+  return `<header class="fb-cover${small ? ' compact' : ''}"${ph ? ` data-photo="${esc(ph)}"` : ''}>
+    <div class="fb-id${a && !small ? ' portrait' : ''}">
+      <div><${tag}><a href="${galHref(b.id)}">${esc(gname(b))}</a></${tag}>
+      ${a && !small ? `<nav><a href="#/artist/${enc(a.id)}">${ct('cv.artist')}</a><a href="#/fanclub/${enc(a.id)}">${t('nav.fanclub')}</a><a href="#/howto/${a.origin === 'kr' ? 'jp2kr' : 'kr2jp'}">${L('가입·예매 자료','入会・チケット情報')}</a></nav>` : ''}</div>
+      ${ph && !small ? `<div class="fb-portrait" aria-hidden="true"><svg width="0" height="0" style="position:absolute"><defs><clipPath id="apple-shape" clipPathUnits="objectBoundingBox"><path d="M.5 .19 C.29 .04 .01 .17 .035 .48 C.05 .76 .19 1.07 .42 .94 Q.50 .9 .58 .94 C.81 1.07 .95 .76 .965 .48 C.99 .17 .71 .04 .5 .19Z"/></clipPath></defs></svg>${img(ph, '', 'portrait-img', {ratio:'1/1', initial:a?.name})}</div>` : ''}
     </div>
-    <nav class="fb-cover-tabs" aria-label="${esc(gname(b))}">
-      <a href="${galHref(b.id)}" class="${tab === 'feed' || tab === 'post' ? 'on' : ''}">${ct('cv.feed')}</a>
-      <a href="${galHref(b.id, { mode: 'best' })}" class="${tab === 'best' ? 'on' : ''}">${ct('gal.best')}</a>
-      <a href="${galHref(b.id, { head: 'info' })}">${esc(L('정보 글', '情報'))}</a>
-      ${a ? `<a href="#/artist/${enc(a.id)}">${ct('cv.artist')}</a><a href="#/fanclub/${enc(a.id)}">${t('nav.fanclub')}</a>` : ''}
-      <a href="#/howto">${esc(L('한일 길잡이', '日韓ガイド'))}</a>
-    </nav>
+    <div class="fb-tools">
+      ${small ? `<a href="${galHref(b.id)}">${ct('post.list')}</a>` : `<a href="${galHref(b.id)}" ${tab==='feed'?'aria-current="page"':''}>${L('최신글','新着')}</a><a href="${galHref(b.id,{mode:'best'})}" ${tab==='best'?'aria-current="page"':''}>${ct('gal.best')}</a>`}
+      <button type="button" data-copy-gal aria-label="${ct('gal.copy')}" title="${ct('gal.copy')}">${icon('i-link','ic')}</button>
+      <button type="button" data-rules aria-label="${ct('gal.rules')}" title="${ct('gal.rules')}">${icon('i-info','ic')}</button>
+      ${tab !== 'write' ? `<a class="btn btn-solid" href="#/community/${enc(b.id)}/write">${icon('i-pen','ic xs')}${ct('gal.write')}</a>` : ''}
+    </div>
   </header>`;
 }
 
@@ -132,12 +115,8 @@ function openRules(bestMin: number) {
   d.showModal();
 }
 
-const boardLinks = (on?: string) => `<ul class="fb-links">${GENERAL.map((id) => `<li><a href="${galHref(id)}" class="${id === on ? 'on' : ''}"><b>${ct(`g.${id}` as CmKey)}</b><span>${ct(`g.${id}.d` as CmKey)}</span>${icon('i-chev-r', 'ic')}</a></li>`).join('')}</ul>`;
-const guideBox = () => `<section class="fb-box"><h2>${esc(L('막힐 때 보는 길잡이', '困ったときのガイド'))}</h2><ul class="fb-links">
-  <li><a href="#/howto"><b>${esc(L('한일 길잡이', '日韓ガイド'))}</b><span>${esc(L('팬들이 쓴 가입·예매 글과 영상 모음', 'ファンが書いた入会・予約の記事と動画'))}</span>${icon('i-chev-r', 'ic')}</a></li>
-  <li><a href="#/guide/fc"><b>${esc(L('팬클럽 가입 안내', 'ファンクラブ入会ガイド'))}</b><span>${esc(L('플랫폼별 가입 화면 안내', 'プラットフォーム別の入会手順'))}</span>${icon('i-chev-r', 'ic')}</a></li>
-  <li><a href="#/guide/jp"><b>${esc(L('일본 공연 예매 안내', '日本公演の予約ガイド'))}</b><span>${esc(L('판매 방식·예매처 가입', '販売方式・会員登録'))}</span>${icon('i-chev-r', 'ic')}</a></li>
-  <li><a href="#/guide/kr"><b>${esc(L('한국 공연 예매 안내', '韓国公演の予約ガイド'))}</b><span>${esc(L('글로벌 예매처·본인 인증', 'グローバルサイト・本人認証'))}</span>${icon('i-chev-r', 'ic')}</a></li></ul></section>`;
+const boardLinks = (on?: string) => `<nav class="fb-links">${GENERAL.map(id => `<a href="${galHref(id)}"${id === on ? ' aria-current="page"' : ''}>${ct(`g.${id}` as CmKey)}</a>`).join('')}</nav>`;
+const guideBox = () => `<nav class="fb-links fb-guides"><a href="#/howto">${L('가입·예매 자료', '入会・チケット情報')}</a><a href="#/guide/fc">${L('팬클럽 가입 안내', 'ファンクラブ入会ガイド')}</a><a href="#/guide/jp">${L('일본 공연 예매', '日本公演のチケット')}</a><a href="#/guide/kr">${L('한국 공연 예매', '韓国公演のチケット')}</a></nav>`;
 
 /* 오른쪽 칸: 아티스트면 팬클럽·다가오는 공연·가입 방법 찾기, 종합이면 다른 게시판·길잡이 */
 async function fillSide(side: HTMLElement, b: Board, alive: () => boolean) {
@@ -149,47 +128,33 @@ async function fillSide(side: HTMLElement, b: Board, alive: () => boolean) {
   const p = await api(`/api/live/artist?id=${enc(b.artist.id)}&edition=${state.edition}`).catch(() => null);
   if (!alive()) return;
   const shows: Concert[] = (p?.concerts || []).slice(0, 2);
-  const fc = p?.fanclub;
+  const fc = p?.fanclub?.found === false ? null : p?.fanclub;
   const ff = fc?.facts || null;
   const ovs = ff?.residence?.overseas;
   const price = ovs?.annual ? (ovs.annual.cur === 'USD' ? `${ovs.annual.v} USD` : `¥${ovs.annual.v.toLocaleString()}`) : ff?.fees?.annual ? `¥${ff.fees.annual.toLocaleString()}` : '';
   side.innerHTML = `
-    ${fc ? `<a class="fb-fc" href="#/fanclub/${enc(b.artist.id)}"${themeAttrs(b.artist)}>
+    ${fc && (fc.name || ff?.name || price) ? `<a class="fb-fc" href="#/fanclub/${enc(b.artist.id)}"${themeAttrs(b.artist)}>
       ${img(ff?.image || photoOf(b.artist), '', 'fc-mini-img', { ratio: '1/1', initial: fc.name || b.artist.name })}
-      <span class="fb-fc-t"><em>${esc(t('fc.official'))}</em><b>${esc(fc.name || ff?.name || t('fc.official'))}</b>${price ? `<span>${esc(t('fc.annual'))} ${esc(price)}${ovs?.annual ? ` · ${esc(t('fcl.ovs'))}` : ''}</span>` : ''}${ff?.overseas === 'yes' ? `<span class="ok">${esc(t('fc.overseas.yes2'))}</span>` : ff?.overseas === 'no' ? `<span>${esc(t('fc.overseas.no2'))}</span>` : ''}</span>
+      <span class="fb-fc-t">${fc.name || ff?.name ? `<em>${esc(t('fc.official'))}</em>` : ''}<b>${esc(fc.name || ff?.name || t('fc.official'))}</b>${price ? `<span>${esc(t('fc.annual'))} ${esc(price)}${ovs?.annual ? ` · ${esc(t('fcl.ovs'))}` : ''}</span>` : ''}${ff?.overseas === 'yes' ? `<span class="ok">${esc(t('fc.overseas.yes2'))}</span>` : ff?.overseas === 'no' ? `<span>${esc(t('fc.overseas.no2'))}</span>` : ''}</span>
     </a>` : ''}
     ${howtoBox(b.artist, fc?.name || ff?.name || null, { compact: true })}
-    <section class="fb-box"><h2>${ct('side.shows')}</h2>${shows.length ? `<ul class="side-shows">${shows.map((c) => `<li>${posterCard(c)}</li>`).join('')}</ul>` : `<p class="side-empty">${ct('side.none')}</p>`}</section>`;
+    ${shows.length ? `<section class="fb-box"><h2>${ct('side.shows')}</h2><ul class="side-shows">${shows.map((c) => `<li>${posterCard(c)}</li>`).join('')}</ul></section>` : ''}`;
 }
 
-const artistTile = (x: { id: string; artist: GArtist; posts: number }) => `<li><a class="fb-at" href="${galHref(x.id)}"${themeAttrs(x.artist)}>${img(photoOf(x.artist), '', 'fb-at-img', { ratio: '1/1', initial: x.artist.name })}<span class="fb-at-b"><b>${esc(artistName(x.artist))}</b><span>${x.posts ? ct('gal.posts', { n: x.posts }) : ct('cv.kind')}</span></span></a></li>`;
-const generalTile = (id: string) => `<li><a class="fb-at is-general" href="${galHref(id)}"><span class="fb-at-g">${esc(ct(`g.${id}` as CmKey))}</span><span class="fb-at-b"><b>${esc(ct(`g.${id}` as CmKey))}</b><span>${esc(ct(`g.${id}.d` as CmKey))}</span></span></a></li>`;
+const artistTile = (x: { id: string; artist: GArtist; posts: number }) => `<li><a class="fb-at" href="${galHref(x.id)}">${img(photoOf(x.artist), '', 'fb-at-img', { ratio: '1/1', initial: x.artist.name })}<b>${esc(artistName(x.artist))}</b></a></li>`;
 
-/* ---------- 허브 ---------- */
 async function renderHub(root: HTMLElement, alive: () => boolean) {
-  const sort = params().get('sort') === 'new' ? 'new' : 'hot';
+  const hot = params().get('sort') === 'hot';
   const view = getView();
   root.innerHTML = `<div class="page cm fb fb-hub">
-    <header class="fb-hero">
-      <div class="fb-hero-copy">
-        <p class="rn-eyebrow">FAN BOARD</p>
-        <h1>${L('흩어진 정보,<br><em>팬들이 여기서</em> 나눠요', '散らばった情報を<br><em>ファン同士で</em>シェア')}</h1>
-        <p>${esc(L('팬클럽 가입 방법, 예매 후기, 원정 팁, 가사 번역까지. 먼저 해 본 팬이 남긴 글이 다음 팬의 길잡이가 됩니다. Lilac은 예매·결제를 대신하지 않습니다.', 'ファンクラブの入会方法、予約レポ、遠征のコツ、歌詞の翻訳まで。先に経験したファンの投稿が、次のファンの道しるべになります。Lilacは予約・決済を代行しません。'))}</p>
-        <div class="fb-hero-acts"><a class="btn btn-solid lg" href="${galHref('free')}/write">${icon('i-pen', 'ic xs')}${esc(L('정보 공유하기', '情報を共有する'))}</a><a class="btn btn-line lg" href="#/howto">${esc(L('한일 길잡이 보기', '日韓ガイドを見る'))}</a></div>
-      </div>
-      <ul class="fb-boards" id="hubBoards">${GENERAL.map((id) => `<li><a class="fb-bd is-${id}" href="${galHref(id)}"><span class="fb-bd-k" data-n="${id}">${esc(ct('hub.general'))}</span><span><b>${esc(ct(`g.${id}` as CmKey))}</b><span class="d">${esc(ct(`g.${id}.d` as CmKey))}</span></span><span class="fb-bd-go" aria-hidden="true">${icon('i-chev-r', 'ic')}</span></a></li>`).join('')}</ul>
-    </header>
-    <section class="fb-mine" id="hubMine" aria-label="${esc(ct('hub.mine'))}"></section>
-    <section class="fb-sec"><div class="fb-sec-head"><div><h2>${esc(L('아티스트 커뮤니티', 'アーティストコミュニティ'))}</h2><p>${esc(L('아티스트마다 팬들이 모이는 게시판이 따로 있습니다', 'アーティストごとにファンが集まる掲示板があります'))}</p></div><a class="more" href="#/community/list">${t('more')}</a></div>
-      <ul class="fb-artists" id="hubGrid">${'<li class="sk"></li>'.repeat(8)}</ul></section>
-    <div class="fb-layout">
-      <div class="fb-main">
-        <div class="fb-bar"><h2>${ct('hub.feed')}</h2><div class="fb-bar-r"><nav class="fb-seg" aria-label="${esc(L('정렬', '並び替え'))}"><a href="#/community" class="${sort === 'hot' ? 'on' : ''}">${ct('hub.hot')}</a><a href="#/community?sort=new" class="${sort === 'new' ? 'on' : ''}">${ct('hub.new')}</a></nav>${viewToggle(view)}</div></div>
-        <div id="hubFeed" class="fb-list${view === 'rows' ? ' is-rows' : ''}">${skeletonRows(4, 'sk-block')}</div>
-      </div>
-      <aside class="fb-side" id="hubSide"></aside>
-    </div>
-  </div>`;
+    <header class="fb-dir-top"><h1>${ct('hub.title')}</h1><a class="btn btn-solid" href="#/community/free/write">${icon('i-pen','ic xs')}${ct('gal.write')}</a></header>
+    <nav class="fb-links hub-nav">${GENERAL.map(id=>`<a href="${galHref(id)}">${ct(`g.${id}` as CmKey)}</a>`).join('')}<a href="#/community/list">${L('아티스트 찾기','アーティスト検索')}${icon('i-search','ic xs')}</a></nav>
+    <section id="hubMine" hidden><h2>${ct('hub.mine')}</h2><ul class="fb-artists"></ul></section>
+    <ul class="fb-artists" id="hubGrid" aria-label="${ct('hub.all')}">${'<li class="sk"></li>'.repeat(8)}</ul>
+    <div class="fb-layout"><div class="fb-main">
+      <div class="fb-tools"><a href="#/community" ${hot?'':'aria-current="page"'}>${ct('hub.new')}</a><a href="#/community?sort=hot" ${hot?'aria-current="page"':''}>${ct('hub.hot')}</a>${viewToggle(view)}</div>
+      <div id="hubFeed" class="fb-list${view === 'rows' ? ' is-rows' : ''}">${skeletonRows(4, 'sk-line')}</div>
+    </div><aside class="fb-side" id="hubSide"></aside></div></div>`;
   bindView(root);
   const [r, g] = await Promise.all([
     api(`/api/community/hub?edition=${state.edition}`).catch(() => null),
@@ -197,37 +162,26 @@ async function renderHub(root: HTMLElement, alive: () => boolean) {
   ]);
   if (!alive()) return;
   const all: { id: string; artist: GArtist; posts: number; week: number }[] = g?.items || [];
-  const mine = state.follows.filter((f) => !f.artistId.startsWith('name:'));
-  const byId = new Map(all.map((x) => [x.id, x]));
-  root.querySelector('#hubMine')!.innerHTML = !state.me
-    ? `<div class="fb-mine-row"><div><h2>${ct('hub.mine')}</h2><p>${ct('hub.mineLogin')}</p></div><a class="btn btn-line sm" href="${loginHref()}">${t('nav.login')}</a></div>`
-    : mine.length
-      ? `<h2>${ct('hub.mine')}</h2><ul class="fb-avs">${mine.slice(0, 14).map((f) => { const x = byId.get(f.artistId); return `<li><a href="${galHref(f.artistId)}"${x ? themeAttrs(x.artist) : ''}>${img(photoOf(x?.artist), '', 'round', { ratio: '1/1', initial: f.name })}<span>${esc(x ? artistName(x.artist) : f.name)}</span></a></li>`; }).join('')}<li><a href="#/community/list"><span class="av-plus">${icon('i-plus')}</span><span>${ct('hub.add')}</span></a></li></ul>`
-      : `<div class="fb-mine-row"><div><h2>${ct('hub.mine')}</h2><p>${ct('hub.mineEmpty')}</p></div><a class="btn btn-line sm" href="#/community/list">${ct('hub.add')}</a></div>`;
-  const grid = root.querySelector<HTMLElement>('#hubGrid')!;
-  grid.innerHTML = all.slice(0, 14).map(artistTile).join('') || `<li class="fb-empty"><p>${esc(t('err.generic'))}</p></li>`;
-  grid.querySelectorAll<HTMLElement>('.fb-at').forEach((el, i) => refineThemeFromPhoto(el, photoOf(all[i]?.artist)));
+  const ids = new Set(state.follows.map(f=>f.artistId));
+  const mine = all.filter(x=>ids.has(x.id));
+  const fav = root.querySelector<HTMLElement>('#hubMine')!;
+  if (mine.length) { fav.hidden = false; fav.querySelector('ul')!.innerHTML = mine.map(artistTile).join(''); }
+  root.querySelector('#hubGrid')!.innerHTML = g ? all.filter(x=>!ids.has(x.id)).slice(0, 8).map(artistTile).join('') : `<li>${esc(t('err.generic'))}</li>`;
   const feed = root.querySelector('#hubFeed')!;
-  if (!r) { feed.innerHTML = `<div class="fb-empty"><p>${esc(t('err.generic'))}</p></div>`; return; }
-  const general: { id: string; posts: number }[] = r.general || [];
-  general.forEach((x) => { const el = root.querySelector(`[data-n="${x.id}"]`); if (el) el.textContent = ct('gal.posts', { n: x.posts }); });
-  const rows: Row[] = sort === 'hot' ? (r.best?.length ? r.best : r.recent || []) : r.recent || [];
-  feed.innerHTML = rows.length
-    ? `${sort === 'hot' && !r.best?.length ? `<p class="fb-note">${esc(ct('hub.noBest', { n: r.bestMin }))}</p>` : ''}${rows.map((x) => card(x, { showGallery: true, bestMin: r.bestMin })).join('')}`
-    : `<div class="fb-empty"><b>${ct('hub.noRecent')}</b><p>${esc(L('가입 방법이나 예매 후기처럼 다른 팬에게 도움이 될 첫 글을 남겨 보세요.', '入会方法や予約レポなど、ほかのファンの役に立つ最初の投稿を書いてみましょう。'))}</p><a class="btn btn-solid" href="${galHref('free')}/write">${icon('i-pen', 'ic xs')}${ct('gal.write')}</a></div>`;
+  if (!r) { feed.innerHTML = `<p class="fb-empty">${esc(t('err.generic'))}</p>`; return; }
+  const rows: Row[] = (hot ? r.best : r.recent) || [];
+  feed.innerHTML = rows.length ? rows.map(x => card(x,{showGallery:true,bestMin:r.bestMin})).join('') : `<p class="fb-empty">${hot ? ct('empty.best',{n:r.bestMin}) : ct('hub.noRecent')}</p>`;
   const ranked: (Gal & { week: number; posts: number })[] = r.ranked || [];
-  root.querySelector('#hubSide')!.innerHTML = `
-    <section class="fb-box"><h2>${ct('hub.ranked')}</h2>${ranked.length ? `<ol class="fb-rank">${ranked.slice(0, 8).map((x, i) => `<li><span class="rk">${i + 1}</span><a href="${galHref(x.id)}">${x.artist ? img(photoOf(x.artist), '', 'round', { ratio: '1/1', initial: x.artist.name }) : ''}<b>${esc(gname(x))}</b></a><em>${ct('gal.posts', { n: x.week })}</em></li>`).join('')}</ol>` : `<p class="side-empty">${ct('hub.noRanked')}</p>`}</section>
-    ${guideBox()}`;
+  root.querySelector('#hubSide')!.innerHTML = (ranked.length ? `<section class="fb-box"><h2>${ct('hub.ranked')}</h2><ol class="fb-rank">${ranked.slice(0, 6).map(x => `<li><a href="${galHref(x.id)}">${esc(gname(x))}</a><span>${ct('gal.posts',{n:x.week})}</span></li>`).join('')}</ol></section>` : '') + guideBox();
 }
 
 /* ---------- 전체 커뮤니티 ---------- */
 async function renderDir(root: HTMLElement, alive: () => boolean) {
   const q0 = params().get('q') || '';
   root.innerHTML = `<div class="page cm fb">
-    <div class="fb-dir-top"><div><p class="rn-eyebrow">FAN BOARD</p><h1>${ct('dir.title')}</h1></div>
+    <div class="fb-dir-top"><div><h1>${ct('dir.title')}</h1></div>
       <label class="fb-dir-find">${icon('i-search')}<input type="search" id="dirQ" value="${esc(q0)}" placeholder="${ct('dir.ph')}" aria-label="${ct('dir.ph')}" autocomplete="off"></label></div>
-    <div class="fb-dir-tools"><div class="chips" role="group"><button type="button" class="chip on" data-sort="hot">${ct('dir.hot')}</button><button type="button" class="chip" data-sort="name">${ct('dir.name')}</button></div><span class="fb-count" id="dirN"></span></div>
+    ${boardLinks()}<div class="fb-dir-tools"><div class="chips" role="group"><button type="button" class="chip on" data-sort="hot">${ct('dir.hot')}</button><button type="button" class="chip" data-sort="name">${ct('dir.name')}</button></div><span class="fb-count" id="dirN"></span></div>
     <ul class="fb-artists is-grid" id="dirList">${'<li class="sk"></li>'.repeat(12)}</ul>
   </div>`;
   const r = await api(`/api/community/galleries?edition=${state.edition}`).catch(() => null);
@@ -245,10 +199,8 @@ async function renderDir(root: HTMLElement, alive: () => boolean) {
     let rows = q ? all.filter((x) => norm([x.artist.name, x.artist.nameOriginal, x.artist.nameKo, x.artist.nameJa].filter(Boolean).join(' ')).includes(q)) : all.slice();
     if (sort === 'name') rows = rows.sort((a, b) => artistName(a.artist).localeCompare(artistName(b.artist)));
     root.querySelector('#dirN')!.textContent = ct('dir.count', { n: rows.length });
-    const general = !q ? GENERAL.map(generalTile).join('') : '';
     const list = root.querySelector<HTMLElement>('#dirList')!;
-    list.innerHTML = (!general && !rows.length ? `<li class="fb-empty" style="grid-column:1/-1"><p>${esc(ct('empty.search'))}</p></li>` : general) + rows.map(artistTile).join('');
-    list.querySelectorAll<HTMLElement>('.fb-at:not(.is-general)').forEach((el, i) => refineThemeFromPhoto(el, photoOf(rows[i]?.artist)));
+    list.innerHTML = (!rows.length ? `<li class="fb-empty" style="grid-column:1/-1"><p>${esc(ct('empty.search'))}</p></li>` : '') + rows.map(artistTile).join('');
   };
   paint();
   root.querySelector('#dirQ')!.addEventListener('input', paint);
@@ -278,17 +230,15 @@ async function renderBoard(root: HTMLElement, alive: () => boolean, id: string) 
   const filtered = !!(head || qq || mode === 'best');
   root.innerHTML = `<div class="page cm fb fb-board"${b.artist ? themeAttrs(b.artist) : ''}>
     ${cover(b, mode === 'best' ? 'best' : 'feed')}
-    <div class="fb-layout"><div class="fb-main">
-      ${state.me ? `<a class="fb-compose" href="#/community/${enc(b.id)}/write">${avatar(state.me.name, false, 40)}<span>${esc(ct('cv.compose', { name: gname(b) }))}</span><b>${icon('i-pen', 'ic xs')}${ct('gal.write')}</b></a>` : `<a class="fb-compose" href="${loginHref()}">${avatar('?', true, 40)}<span>${ct('wr.login')}</span><b>${t('nav.login')}</b></a>`}
-      <div class="fb-filter">
-        <div class="chips" role="group" aria-label="${ct('col.head')}">${['', ...b.heads].map((h) => `<a class="chip ${h === head ? 'on' : ''}" data-h="${esc(h)}" href="${galHref(b.id, { head: h, mode: mode === 'best' ? 'best' : undefined })}">${h ? '<i aria-hidden="true"></i>' : ''}${ct((h ? `h.${h}` : 'h.all') as CmKey)}</a>`).join('')}</div>
-        <div class="fb-filter-r"><form class="fb-search" role="search"><input type="search" name="q" value="${esc(qq)}" placeholder="${ct('search.ph')}" aria-label="${ct('search.ph')}">${icon('i-search')}</form>${viewToggle(view)}</div>
+    <div class="fb-layout${!filtered && !r.items.length && b.artist ? ' no-threads' : ''}"><div class="fb-main">
+      <div class="fb-filter"${!filtered && !r.items.length ? ' hidden' : ''}>
+        <div class="fb-heads" role="group" aria-label="${ct('col.head')}">${['', ...b.heads].map(h => `<a ${h===head?'aria-current="page"':''} href="${galHref(b.id, { ...keep, head:h })}">${ct((h ? `h.${h}` : 'h.all') as CmKey)}</a>`).join('')}</div>
+        <form class="fb-search" role="search"><input type="search" name="q" value="${esc(qq)}" placeholder="${ct('search.ph')}" aria-label="${ct('search.ph')}"><button type="submit" aria-label="${t('search.go')}">${icon('i-search')}</button></form>${viewToggle(view)}
       </div>
-      <p class="fb-count">${esc(L(`${filtered ? '조건에 맞는 글' : '전체 글'} ${Number(r.count ?? r.items.length).toLocaleString()}건${r.pages > 1 ? ` · ${r.page} / ${r.pages}쪽` : ''}`, `${filtered ? '条件に合う投稿' : '全投稿'} ${Number(r.count ?? r.items.length).toLocaleString()}件${r.pages > 1 ? ` · ${r.page} / ${r.pages}ページ` : ''}`))}${filtered ? ` · <a href="${galHref(b.id)}">${esc(L('조건 지우기', '条件をクリア'))}</a>` : ''}</p>
-      <div class="fb-list${view === 'rows' ? ' is-rows' : ''}">${r.items.length ? r.items.map((x: Row) => card(x, { bestMin: b.bestMin })).join('') : `<div class="fb-empty"><b>${esc(empty)}</b>${mode !== 'best' && !qq ? `<p>${esc(L('직접 해 본 방법이나 도움이 된 글·영상 주소를 남기면 다른 팬에게 큰 도움이 됩니다.', '実際に試した方法や、役に立った記事・動画のリンクを残すと、ほかのファンの助けになります。'))}</p><a class="btn btn-solid" href="#/community/${enc(b.id)}/write">${icon('i-pen', 'ic xs')}${ct('gal.write')}</a>` : ''}</div>`}</div>
+      ${filtered ? `<p class="fb-count">${ct('gal.posts',{n:r.count})} · <a href="${galHref(b.id)}">${L('초기화','リセット')}</a></p>` : ''}
+      <div class="fb-list${view === 'rows' ? ' is-rows' : ''}">${r.items.length ? r.items.map((x: Row) => card(x, { bestMin: b.bestMin })).join('') : `<p class="fb-empty">${esc(empty)}</p>`}</div>
       ${pagerHtml(r.page, r.pages, (p) => galHref(b.id, { ...keep, page: p }), r.count)}
     </div><aside class="fb-side" id="galSide"></aside></div>
-    <a class="fb-fab" href="${state.me ? `#/community/${enc(b.id)}/write` : loginHref()}"${b.artist ? themeAttrs(b.artist) : ''}>${icon('i-pen', 'ic xs')}${ct('gal.write')}</a>
   </div>`;
   bindCover(root, b);
   bindView(root);
@@ -324,7 +274,7 @@ function refsHtml(body: string) {
     const label = hit ? L(hit[1], hit[2]) : host;
     items.push(`<li><a class="fb-ref is-${hit ? hit[3] : 'site'}" href="${esc(href)}" target="_blank" rel="nofollow ugc noopener noreferrer"><span class="src-k">${esc(label)}</span><span class="u">${esc(href.replace(/^https?:\/\/(www\.)?/, ''))}</span>${icon('i-ext', 'ic')}</a></li>`);
   }
-  return items.length ? `<aside class="fb-refs"><h2>${esc(L('글에 나온 링크', '投稿内のリンク'))}</h2><p>${esc(L('글쓴이가 적은 외부 주소입니다. Lilac이 내용을 확인한 것은 아닙니다.', '投稿者が書いた外部リンクです。Lilacが内容を確認したものではありません。'))}</p><ul>${items.join('')}</ul></aside>` : '';
+  return items.length ? `<aside class="fb-refs"><h2>${esc(L('작성자가 첨부한 링크', '投稿者のリンク'))}</h2><ul>${items.join('')}</ul></aside>` : '';
 }
 
 /* ---------- 글 상세 ---------- */
@@ -471,12 +421,12 @@ async function renderWrite(root: HTMLElement, alive: () => boolean, id: string) 
   root.innerHTML = `<div class="page cm fb fb-board"${b.artist ? themeAttrs(b.artist) : ''}>
     ${cover(b, 'write')}
     <form class="wr fb-write" novalidate>
-      <div class="wr-top">${avatar(state.me.name, false, 40)}<div><b>${esc(state.me.name)}</b><span>${esc(ct('cv.to', { name: gname(b) }))}</span></div></div>
+      <div class="wr-top">${avatar(state.me.name, false, 40)}<div><b>${esc(state.me.name)}</b></div></div>
       <fieldset class="wr-heads"><legend class="sr-only">${ct('wr.head')}</legend>${b.heads.map((h, i) => `<label class="chip-radio"><input type="radio" name="head" value="${h}" ${i === 0 ? 'checked' : ''}><span>${esc(ct(`h.${h}` as CmKey))}</span></label>`).join('')}</fieldset>
       <input class="wr-title" name="title" maxlength="60" placeholder="${ct('wr.titlePh')}" aria-label="${ct('wr.titlePh')}" required autocomplete="off">
-      <textarea class="wr-body" name="body" rows="12" maxlength="8000" placeholder="${ct('wr.bodyPh')}" aria-label="${ct('wr.bodyPh')}"></textarea>
-      <div class="fb-linkrow"><input type="url" inputmode="url" data-link-in placeholder="${esc(L('참고한 글·영상 주소 붙여넣기 (https://…)', '参考にした記事・動画のURLを貼り付け (https://…)'))}" aria-label="${esc(L('참고한 글·영상 주소', '参考にした記事・動画のURL'))}" autocomplete="off"><button type="button" class="btn btn-line" data-link-add>${icon('i-link', 'ic xs')}${esc(L('본문에 넣기', '本文に入れる'))}</button></div>
-      <p class="fb-tip"><b>${esc(L('정보를 나눌 때', '情報を共有するとき'))}</b><span>${esc(L('언제 확인한 내용인지, 어디서 봤는지(공식 안내·블로그·영상 주소)를 함께 적으면 다른 팬이 믿고 따라갈 수 있습니다. 대리 구매·양도 거래 글은 올릴 수 없습니다.', 'いつ確認した内容か、どこで見たか(公式案内・ブログ・動画のURL)を一緒に書くと、ほかのファンが安心して参考にできます。代理購入・譲渡取引の投稿はできません。'))}</span></p>
+      <textarea class="wr-body" name="body" rows="8" maxlength="8000" placeholder="${ct('wr.bodyPh')}" aria-label="${ct('wr.bodyPh')}"></textarea>
+      <div class="fb-linkrow"><input type="url" inputmode="url" data-link-in placeholder="${esc(L('참고 링크 (https://…)', '参考URL (https://…)'))}" aria-label="${esc(L('참고한 글·영상 주소', '参考にした記事・動画のURL'))}" autocomplete="off"><button type="button" class="btn btn-line" data-link-add>${icon('i-link', 'ic xs')}${esc(L('본문에 넣기', '本文に入れる'))}</button></div>
+      <p class="fb-tip">${L('출처와 확인 날짜를 적어 주세요. 대리 구매·양도 거래 글은 올릴 수 없습니다.', '出典と確認日を記載してください。代理購入・譲渡の募集は禁止です。')}</p>
       <ul class="wr-pics" aria-live="polite"></ul>
       <div class="wr-bar">
         <label class="icon-btn wr-pick" aria-label="${ct('wr.photo')}">${icon('i-image', 'ic')}<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden></label>

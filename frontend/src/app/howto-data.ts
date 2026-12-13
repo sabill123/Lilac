@@ -65,7 +65,7 @@ export const SOURCES: HowtoSource[] = [
   { dir: 'jp2kr', topic: 'fc', kind: 'youtube', lang: 'ja', title: 'Yes24グローバルでファンクラブの入会をする方法ーN.Flying 3期 編ー', by: 'mickey', url: yt('Nq4MRlYRxXs'), date: '2022-05-17' },
   { dir: 'jp2kr', topic: 'fc', kind: 'official', lang: 'ko', title: '新規入会のご案内 | TWICE OFFICIAL FANCLUB ONCE JAPAN (한국어 화면)', by: 'ONCE JAPAN', url: 'https://oncejapan.com/feature/introduction_fc?lang=ko' },
 
-  /* ── 日本 → 韓国: チケットサイト登録 ── */
+  /* ── 日本 → 韓国: サイト登録 ── */
   { dir: 'jp2kr', topic: 'account', kind: 'blog', lang: 'ja', title: '初めてでもわかる！韓国のコンサートチケットの買い方', by: 'ソウルコンに行きたい！！', url: 'https://gayon-korea.com/about-ticketing', date: '2023-09-05' },
   { dir: 'jp2kr', topic: 'account', kind: 'blog', lang: 'ja', title: '【初心者向け】韓国チケッティング解説「NOL World（ノルワールド）編」', by: 'ソウルコンに行きたい！！', url: 'https://gayon-korea.com/interpark-ticketing', date: '2023-11-09' },
   { dir: 'jp2kr', topic: 'account', kind: 'blog', lang: 'ja', title: '【初心者向け】韓国チケッティング解説「メロンチケット編」', by: 'ソウルコンに行きたい！！', url: 'https://gayon-korea.com/melonticket-ticketing', date: '2023-12-09' },
@@ -104,56 +104,56 @@ export interface Topic {
 export const TOPICS: Topic[] = [
   {
     id: 'fc', dir: 'kr2jp',
-    title: { ko: '일본 공식 팬클럽 가입', ja: '日本の公式ファンクラブ入会' },
+    title: { ko: '팬클럽 가입', ja: 'ファンクラブ入会' },
     pain: { ko: '해외 가입을 받는 곳과 일본 거주자만 받는 곳이 팬클럽마다 다릅니다. 이름의 가나 입력, 전화번호·주소 칸, 쓸 수 있는 카드에서 자주 막힙니다.', ja: '海外在住でも入会できるか、氏名のカナ・電話番号・住所・カードの条件はファンクラブごとに異なります。' },
     inside: [{ href: '#/fanclub', ko: '아티스트별 가입 조건·회비', ja: 'アーティスト別の入会条件・会費' }, { href: '#/guide/fc', ko: '플랫폼별 가입 화면 안내', ja: 'プラットフォーム別の入会手順' }, { href: '#/community/fanclub', ko: '팬클럽 가입 게시판', ja: 'ファンクラブ入会の掲示板' }],
     queries: { ko: ['일본 팬클럽 해외 가입 방법', '일본 팬클럽 가입 후기 한국'], ja: ['ファンクラブ 海外在住 入会 方法'] },
   },
   {
     id: 'account', dir: 'kr2jp',
-    title: { ko: '예매처 계정과 전화번호 인증', ja: 'チケットサイトの会員登録と電話番号認証' },
+    title: { ko: '예매처 가입·전화 인증', ja: '会員登録・電話番号認証' },
     pain: { ko: '이플러스·티켓피아·로손티켓의 일본 국내용 사이트는 가입이나 예매 때 일본 휴대폰 번호 인증을 요구하는 경우가 많습니다. 해외용 판매 페이지가 따로 열리는 공연도 있습니다.', ja: 'e+・チケットぴあ・ローソンチケットの国内向けサイトは、日本の携帯番号での認証が必要な場合があります。' },
     inside: [{ href: '#/guide/jp', ko: '일본 공연 예매 안내', ja: '日本公演の予約ガイド' }, { href: '#/community/ticket', ko: '원정·티켓 게시판', ja: '遠征・チケットの掲示板' }],
     queries: { ko: ['티켓피아 가입 방법', '이플러스 가입 전화 인증', '로손티켓 가입 방법'], ja: ['チケットぴあ 会員登録 海外'] },
   },
   {
     id: 'ticket', dir: 'kr2jp',
-    title: { ko: '예매 방식과 해외 판매', ja: '販売方式と海外向け販売' },
+    title: { ko: '추첨·해외 예매', ja: '抽選・海外受付' },
     pain: { ko: '팬클럽 선행 → 예매처 선행 추첨 → 일반 발매 순서가 흔하고, 추첨과 선착순은 준비할 것이 다릅니다. 같은 공연도 판매처마다 조건이 다릅니다.', ja: 'FC先行 → プレイガイド先行抽選 → 一般発売の順が一般的で、抽選と先着では準備が異なります。' },
     inside: [{ href: '#/concerts', ko: '공연·티켓 일정', ja: '公演・チケット日程' }, { href: '#/guide/jp', ko: '판매 방식 안내', ja: '販売方式の案内' }],
     queries: { ko: ['일본 콘서트 예매 방법 한국에서', '일본 콘서트 선행 추첨 후기'], ja: ['日本 コンサート チケット 海外から'] },
   },
   {
     id: 'entry', dir: 'kr2jp',
-    title: { ko: '표 받기와 입장', ja: 'チケットの受け取りと入場' },
+    title: { ko: '발권·입장', ja: '発券・入場' },
     pain: { ko: '편의점 발권은 지정 매장과 기간이 있고, 전자 티켓은 지정 앱과 번호 인증이 필요할 수 있습니다. 이름 대조를 하는 공연도 있습니다.', ja: 'コンビニ発券は店舗・期間の指定があり、電子チケットは指定アプリや番号認証が必要な場合があります。' },
     inside: [{ href: '#/guide/jp', ko: '전자 티켓 안내', ja: '電子チケットの案内' }, { href: '#/community/ticket', ko: '원정 후기 보기', ja: '遠征レポを見る' }],
     queries: { ko: ['일본 콘서트 편의점 발권 방법', '일본 콘서트 전자티켓 입장 후기'], ja: ['電子チケット 海外 スマホ 入場'] },
   },
   {
     id: 'fc', dir: 'jp2kr',
-    title: { ko: 'Weverse 멤버십·한국 팬클럽 가입', ja: 'Weverseメンバーシップ・韓国FC入会' },
+    title: { ko: '팬클럽·Weverse', ja: 'FC・Weverse' },
     pain: { ko: 'GLOBAL·JAPAN 멤버십은 쓰이는 곳이 다르고, 이름을 어떤 문자로 등록했는지가 선예매 인증에 영향을 줄 수 있습니다.', ja: 'GLOBALとJAPANは使える場面が違い、氏名をローマ字・漢字のどちらで登録したかが先行認証に影響することがあります。募集期間が決まっているFCもあります。' },
     inside: [{ href: '#/fanclub', ko: '아티스트별 가입 조건·회비', ja: 'アーティスト別の入会条件・会費' }, { href: '#/guide/fc', ko: '플랫폼별 가입 화면 안내', ja: 'プラットフォーム別の入会手順' }, { href: '#/community/fanclub', ko: '팬클럽 가입 게시판', ja: 'ファンクラブ入会の掲示板' }],
     queries: { ko: ['위버스 멤버십 글로벌 재팬 차이'], ja: ['Weverse メンバーシップ 入会方法', 'Weverse GLOBAL JAPAN 違い', '韓国 ファンクラブ 入会 日本から'] },
   },
   {
     id: 'account', dir: 'jp2kr',
-    title: { ko: '한국 예매처 글로벌 계정', ja: '韓国チケットサイトの会員登録' },
+    title: { ko: '예매처 가입', ja: 'チケットサイト登録' },
     pain: { ko: 'NOL World·Melon Ticket Global·YES24 Global은 한국 국내용 사이트와 계정·판매 수량·오픈 시각이 다를 수 있습니다.', ja: 'NOL World・Melon Ticket Global・YES24 Globalは、韓国国内向けサイトと会員・販売枠・発売時刻が異なることがあります。公演ごとに指定サイトを確認します。' },
     inside: [{ href: '#/guide/kr', ko: '한국 공연 예매 안내', ja: '韓国公演の予約ガイド' }, { href: '#/community/ticket', ko: '원정·티켓 게시판', ja: '遠征・チケットの掲示板' }],
     queries: { ko: ['NOL World 가입 방법'], ja: ['NOL World 登録方法', 'メロンチケット グローバル 登録', 'YES24 グローバル 登録方法'] },
   },
   {
     id: 'verify', dir: 'jp2kr',
-    title: { ko: '본인 인증·팬클럽 선예매 인증', ja: '本人認証・FC先行認証' },
+    title: { ko: '본인 인증·선예매', ja: '本人認証・FC先行' },
     pain: { ko: '여권으로 하는 본인 인증은 확인에 시간이 걸릴 수 있고, 팬클럽 선예매는 멤버십 정보와 예매처 계정의 이름이 일치해야 합니다.', ja: 'パスポートでの本人認証は確認に時間がかかることがあり、FC先行はメンバーシップと予約サイトの登録情報の一致が求められます。' },
     inside: [{ href: '#/guide/kr', ko: '한국 공연 예매 안내', ja: '韓国公演の予約ガイド' }],
     queries: { ko: ['NOL World 본인인증 외국인'], ja: ['NOL World 本人認証 やり方', 'Weverse ファンクラブ先行 認証'] },
   },
   {
     id: 'ticket', dir: 'jp2kr',
-    title: { ko: '티켓팅 흐름과 당일 입장', ja: 'チケッティングの流れと当日入場' },
+    title: { ko: '예매·입장', ja: '申込・入場' },
     pain: { ko: '결제 기한·자동 취소·현장 수령 때의 신분증 확인 등 일본 예매와 다른 규칙이 있습니다.', ja: '決済期限・自動キャンセル・現地受け取り時の本人確認など、日本の予約とは違うルールがあります。' },
     inside: [{ href: '#/concerts', ko: '공연·티켓 일정', ja: '公演・チケット日程' }, { href: '#/community/ticket', ko: '원정 후기 보기', ja: '遠征レポを見る' }],
     queries: { ko: ['한국 콘서트 외국인 예매 방법'], ja: ['韓国 コンサート チケット 取り方', 'ソウルコン 行き方 初めて'] },

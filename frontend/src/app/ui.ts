@@ -42,7 +42,7 @@ export function fmtDay(d: string | null | undefined, { year = false } = {}) {
 export function fmtRange(a?: string | null, b?: string | null) {
   if (!a) return '';
   if (!b || b === a) return fmtDay(a);
-  return [fmtDay(a), fmtDay(b)].filter(Boolean).join(' – ');
+  return [fmtDay(a), fmtDay(b)].filter(Boolean).join(getLocale() === 'ja' ? '〜' : ' ~ ');
 }
 
 /* ISO(+09:00) → 'M.D(요일) HH:mm' (한국·일본 모두 UTC+9) */

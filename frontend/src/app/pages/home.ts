@@ -99,12 +99,12 @@ function fanclubCard(f: FanclubItem, open: number) {
 /* 전면 무대의 몰입감은 유지하고 실제 실행 도움은 바로 아래에 연결한다. */
 function supportNavHtml() {
   const paths = [
-    {url:'#/fanclub', icon:'i-heart', title:L('팬클럽 가입','ファンクラブ入会'), sub:L('아티스트별 조건·회비·입력 도움','アーティスト別の条件・会費・入力サポート')},
-    {url:'#/goods', icon:'i-bag', title:L('앨범·굿즈 구매','アルバム・グッズ購入'), sub:L('상품 사진부터 판매처별 구매 절차까지','商品写真から販売店ごとの購入手順まで')},
-    {url:'#/assist', icon:'i-globe', title:L('한일 번역·입력 도움','日韓翻訳・入力サポート'), sub:L('공개 원문 번역·국가번호·가나 형식','公開原文の翻訳・国番号・カナ形式')},
-    {url:'#/community', icon:'i-users', title:L('아티스트 커뮤니티','アーティストコミュニティ'), sub:L('같은 아티스트를 좋아하는 팬들과','同じアーティストを好きなファンと')},
+    {url:'#/fanclub', icon:'i-heart', title:L('팬클럽 가입','ファンクラブ入会')},
+    {url:'#/goods', icon:'i-bag', title:L('앨범·굿즈','アルバム・グッズ')},
+    {url:'#/assist', icon:'i-globe', title:L('번역·입력 예시','翻訳・記入例')},
+    {url:'#/community', icon:'i-users', title:L('아티스트 커뮤니티','アーティストコミュニティ')},
   ];
-  return '<nav class="h-shortcuts" aria-label="'+L('팬 활동 바로가기','ファン活動へのショートカット')+'">'+paths.map(p=>'<a href="'+p.url+'">'+icon(p.icon)+'<span><b>'+p.title+'</b><small>'+p.sub+'</small></span>'+icon('i-chev-r','ic xs')+'</a>').join('')+'</nav>';
+  return '<nav class="h-shortcuts" aria-label="'+L('팬 활동 바로가기','ファン活動へのショートカット')+'">'+paths.map(p=>'<a href="'+p.url+'">'+icon(p.icon)+'<span><b>'+p.title+'</b></span>'+icon('i-chev-r','ic xs')+'</a>').join('')+'</nav>';
 }
 
 function sectionsHtml(d: HomeData) {
@@ -131,9 +131,9 @@ function sectionsHtml(d: HomeData) {
       <aside class="sec h-chart" id="secChart" aria-label="${ch?.country==='kr'?L('한국 차트 TOP 10','韓国チャート TOP 10'):L('일본 차트 TOP 10','日本チャート TOP 10')}">${head(ch?.country==='kr'?L('한국 차트 TOP 10','韓国チャート TOP 10'):L('일본 차트 TOP 10','日本チャート TOP 10'),'#/chart/'+(ch?.country||'jp'))}${ch?.items.length?`<ol class="clist compact">${ch.items.slice(0,10).map((e,i)=>chartRow(e,i,{compact:true})).join('')}</ol>`:emptyState(t('empty.generic'))}</aside>
     </div>
     <section class="sec h-fcs" id="secFanclub">${head(L('팬클럽 가입', 'ファンクラブ入会'), '#/fanclub', L('팬클럽 전체', 'すべて見る'))}
-      <p class="h-fc-intro">${L('아티스트별로 조건과 회비, 실제 원문과 입력 도움을 확인하세요.','アーティストごとの条件・会費と、原文・入力サポートを確認。')}</p><ul class="h-fc-list" aria-busy="true"><li class="sk sk-line"></li></ul>
+      <ul class="h-fc-list" aria-busy="true"><li class="sk sk-line"></li></ul>
     </section>
-    ${d.releases.length ? `<section class="sec" id="secReleases">${head(t('home.releases'), '#/goods')}<p class="h-release-note">${L('앨범 커버를 둘러보고, 상세에서 판매처별 상품 사진과 구매 절차를 확인하세요.','カバーを見て、詳細から販売店の商品写真と購入手順を確認。')}</p><div class="v2-grid h-releases" style="--min:clamp(132px,13vw,190px)">${d.releases.slice(0, 4).map(releaseCard).join('')}</div></section>` : ''}
+    ${d.releases.length ? `<section class="sec" id="secReleases">${head(t('home.releases'), '#/goods')}<div class="v2-grid h-releases" style="--min:clamp(132px,13vw,190px)">${d.releases.slice(0, 4).map(releaseCard).join('')}</div></section>` : ''}
     <div class="h-split" id="secTalkWrap"><section class="sec" id="secTalk">${head(ct('home.talk'), '#/community')}<div class="talk-body">${'<div class="sk sk-line"></div>'.repeat(5)}</div></section><section class="sec" id="secGals">${head(ct('home.gals'), '#/community/list')}<ol class="gal-rank">${'<li class="sk sk-line"></li>'.repeat(5)}</ol></section></div>
     ${supportNavHtml()}
     <form class="h-goods-search" role="search" action="#/goods"><label for="hGoodsQ">${L('굿즈·앨범 판매처 찾기', 'グッズ・CDの販売店を探す')}</label><div>${icon('i-search')}<input id="hGoodsQ" name="q" type="search" maxlength="80" placeholder="${L('아티스트·앨범명으로 판매처·가격 비교', 'アーティスト・作品名で販売店を比較')}" autocomplete="off"><button type="submit" class="v2-btn is-dark">${L('비교하기', '比較する')}</button></div></form>

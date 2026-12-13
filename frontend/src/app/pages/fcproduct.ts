@@ -34,8 +34,8 @@ const KO = {
   lang: '가입 화면', langKo: '한국어 지원(자동 번역)', langJa: '일본어', windows: '선행 접수', windowsN: '지금 {n}건 접수 중', windowsNone: '지금 열린 접수 없음',
   join: '공식 사이트에서 가입하기', joinOvs: '해외 거주자로 가입하기', note: '결제와 가입은 팬클럽 공식 사이트에서 진행됩니다. Lilac은 가입을 대신하지 않습니다.',
   tabHow: '가입 방법', tabFee: '요금·결제', tabNote: '유의사항', tabWin: '선행 접수', tabQna: '문의', tabCheck: '가입 조건', tabPrep: '준비물',
-  checkH: '한국에서 가입할 수 있나요', prepH: '한국에서 가입 전 준비', prepSub: '카드·주소·이름·전화번호', platH: '{p} 공통 규칙', globalBtn: '해외 팬용 사이트',
-  step: 'STEP', src: '출처', feeTable: '거주지별 요금', col: ['', '해외 거주 (한국)', '일본 거주'],
+  checkH: '한국에서 가입할 수 있나요', prepH: '가입 준비물', platH: '{p} 공통 규칙', globalBtn: '해외 팬용 사이트',
+  src: '출처', feeTable: '거주지별 요금', col: ['', '해외 거주 (한국)', '일본 거주'],
   noteH: '가입 전에 확인하세요', notFound: '이 아티스트의 공식 팬클럽을 찾지 못했습니다.',
   nLocked: '거주지 코스를 잘못 고르면 탈퇴 후 다시 가입해야 하고, 낸 회비는 돌려받지 못합니다.',
   nReal: '반드시 본인 명의로 가입합니다. 선행 신청 때 신청자와 회원 정보가 다르면 접수되지 않습니다.',
@@ -56,8 +56,8 @@ const JA: typeof KO = {
   lang: '入会ページ', langKo: '韓国語あり', langJa: '日本語', windows: '先行受付', windowsN: '受付中 {n}件', windowsNone: '受付中なし',
   join: '公式サイトで入会', joinOvs: '海外在住で入会', note: '支払いと入会は公式サイトで行います。Lilacは入会を代行しません。',
   tabHow: '入会方法', tabFee: '会費・支払い', tabNote: '注意事項', tabWin: '先行受付', tabQna: '質問', tabCheck: '入会の条件',  tabPrep: '準備',
-  checkH: '入会の条件', prepH: '入会前の準備', prepSub: '', platH: '{p} 共通ルール', globalBtn: '海外ファン向けサイト',
-  step: 'STEP', src: '出典', feeTable: 'お住まい別の会費', col: ['', '海外在住', '日本在住'],
+  checkH: '入会の条件', prepH: '入会前の準備', platH: '{p} 共通ルール', globalBtn: '海外ファン向けサイト',
+  src: '出典', feeTable: 'お住まい別の会費', col: ['', '海外在住', '日本在住'],
   noteH: '入会前にご確認ください', notFound: '公式ファンクラブが見つかりませんでした。',
   nLocked: '居住地コースを誤って選ぶと退会しないと変更できず、返金もありません。',
   nReal: '必ず本人名義で登録してください。先行申込時に申込者と会員情報が違うと受け付けられません。',
@@ -197,7 +197,6 @@ export async function renderFanclubProduct(root: HTMLElement, alive: () => boole
   const showPrep = !ja && ovsState !== 'no';
   const pkName = pk || '';
   /* 부제: og:title 에서 사이트 이름을 뺀 팬클럽 쪽 표기 ("… OFFICIAL SITE｜OFFICIAL FAN CLUB 「Ringo Jam」" → 뒤쪽) */
-  const subtitle = (f.ogTitle || '').split(/[｜|]/).map((x) => x.trim()).find((x) => /FAN ?CLUB|FANCLUB|MEMBERSHIP|ファンクラブ/i.test(x) && x !== club) || `${aname} ${L.official}`;
 
   const assistanceContext:AssistanceContext={kind:'fanclub',artistId,artistName:aname,title:club,url:fc.entry||fc.home||'',image:image||undefined};
   root.innerHTML = `<div class="page fcpd detail-fanclub"${themeAttrs({ id: artistId, name: p.name })}>
@@ -210,7 +209,6 @@ export async function renderFanclubProduct(root: HTMLElement, alive: () => boole
       <div class="pdp-info">
         <a class="pdp-artist" href="#/artist/${encodeURIComponent(artistId)}">${img(photo, '', 'round', { ratio: '1/1', initial: p.name })}<span>${esc(aname)}</span>${icon('i-chev-r', 'ic xs')}</a>
         <h1 class="pdp-title">${esc(club)}</h1>
-        <p class="pdp-sub">${esc(subtitle)}</p>
         ${fanclubCacheNotice(fc.cache)}
         <div class="pdp-price" aria-live="polite" aria-atomic="true"><b id="pdpPrice"></b><span id="pdpPer"></span><small id="pdpKrw"></small></div>
         <ul class="pdp-flags">${flags}</ul>
@@ -219,7 +217,7 @@ export async function renderFanclubProduct(root: HTMLElement, alive: () => boole
           <div class="pdp-opt"><p class="pdp-opt-h">${esc(L.course)}</p><div class="pdp-courses" id="pdpCourses" role="radiogroup" aria-label="${esc(L.course)}"></div></div>
         </div>
         <dl class="pdp-spec" id="pdpSpec">${specs()}</dl>
-        <div class="pdp-cta"><a class="btn btn-solid lg" data-detail-scroll href="#pdpCheck">${ja?'入会条件を確認':'가입 조건 먼저 확인'}</a><a class="btn btn-line" data-assist-scroll href="#pdpAssist">${ja?'入力サポートへ':'입력 도움으로 이동'}</a>
+        <div class="pdp-cta"><a class="btn btn-solid lg" data-detail-scroll href="#pdpCheck">${ja?'入会条件を確認':'가입 조건'}</a><a class="btn btn-line" data-assist-scroll href="#pdpAssist">${ja?'入力サポートへ':'입력 도움으로 이동'}</a>
           ${likeBtn(tg, 'is-box')}
           ${shareBtn(null, `#/fanclub/${encodeURIComponent(artistId)}`, `${club} · ${p.name}`, 'is-box icon-only')}
           <a class="btn btn-line lg pdp-join" id="pdpJoin" target="_blank" rel="noopener" data-fc-track="join" data-artist="${esc(artistId)}"></a>
@@ -240,13 +238,13 @@ export async function renderFanclubProduct(root: HTMLElement, alive: () => boole
       <section class="pdp-sec" id="pdpHow">
         <h2>${esc(L.tabHow)}${PLATFORM_NAME[plat] ? `<span>${esc(PLATFORM_NAME[plat])} · ${esc(L.checked.replace('{d}', CHECKED.replace(/-/g, '.')))}</span>` : ''}</h2>
         <ol class="psteps">${steps.map((s, i) => `<li class="pstep">
-          <div class="pstep-t"><span class="pstep-n">${L.step} ${i + 1}</span><h3>${esc(s.h)}</h3>${s.p.map((x) => `<p>${esc(x)}</p>`).join('')}${s.warn ? `<p class="pstep-warn">${icon('i-info', 'ic xs')}${esc(s.warn)}</p>` : ''}${s.src?.length || s.links?.length ? `<p class="pstep-src">${esc(L.src)} ${[...(s.links || []), ...srcLinks(s.src)].map((x) => `<a href="${esc(safeExternal(x.url))}" target="_blank" rel="noopener">${esc(x.label)}${icon('i-ext', 'ic xs')}</a>`).join('')}</p>` : ''}</div>
+          <div class="pstep-t"><h3>${i + 1}. ${esc(s.h)}</h3>${s.p.map((x) => `<p>${esc(x)}</p>`).join('')}${s.warn ? `<p class="pstep-warn">${icon('i-info', 'ic xs')}${esc(s.warn)}</p>` : ''}${s.src?.length || s.links?.length ? `<p class="pstep-src">${esc(L.src)} ${[...(s.links || []), ...srcLinks(s.src)].map((x) => `<a href="${esc(safeExternal(x.url))}" target="_blank" rel="noopener">${esc(x.label)}${icon('i-ext', 'ic xs')}</a>`).join('')}</p>` : ''}</div>
           ${s.img ? `<figure class="pstep-img"><a href="${esc(s.img.src)}" target="_blank" rel="noopener"><img src="${esc(s.img.src)}" alt="${esc(s.h)}" width="${s.img.w}" height="${s.img.h}" loading="lazy" decoding="async"></a><figcaption>${esc(s.img.cap)}</figcaption></figure>` : ''}
         </li>`).join('')}</ol>
       </section>
-      ${showPrep ? `<section class="pdp-sec" id="pdpPrep"><h2>${esc(L.prepH)}<span>${esc(L.prepSub)}</span></h2>${prepHtml(prepCards(feeFor, fx))}</section>` : ''}
+      ${showPrep ? `<section class="pdp-sec" id="pdpPrep"><h2>${esc(L.prepH)}</h2>${prepHtml(prepCards(feeFor, fx))}</section>` : ''}
       <div class="fcp-howto">${howtoBox({ id: artistId, name: p.name, origin: (p as { origin?: string }).origin }, club)}</div>
-      <section id="pdpAssist" class="pdp-sec"><h2>${ja?'条件確認後の入力サポート':'조건 확인 후 입력 도움'}</h2><p class="detail-boundary">${ja?'公開案内と端末内の入力補助です。入会資格の保証や公式サイトへの入力・送信は行いません。':'공개 안내 확인과 기기 내 입력 보조입니다. 가입 자격을 보증하거나 공식 사이트에 대신 입력·전송하지 않습니다.'}</p>${assistanceHtml(assistanceContext)}</section>
+      <section id="pdpAssist" class="pdp-sec"><p class="detail-boundary">${ja?'入会資格は公式サイトでご確認ください。入力内容は公式サイトに送信されません。':'가입 자격은 공식 사이트에서 확인하세요. 입력한 내용은 공식 사이트에 전송되지 않습니다.'}</p>${assistanceHtml(assistanceContext)}</section>
       <p class="pdp-change">${esc(L.nCheck)}</p>
       <section class="pdp-sec" id="pdpWin"><h2>${esc(L.tabWin)}</h2>${windows.length ? `<ul class="tlist">${windows.map((w) => fcWindowRow(w, { id: artistId, name: p.name })).join('')}</ul>` : `<p class="side-empty">${esc(t('fc.noWindows'))}</p>`}</section>
       <section class="pdp-sec" id="pdpQna"><h2>${esc(L.qnaH)}</h2><div id="pdpQnaList">${skeletonRows(2, 'sk-line')}</div>

@@ -59,7 +59,7 @@ export function mountProductNavigation(root: HTMLElement) {
     if (event.shiftKey && active === first) { event.preventDefault(); last.focus(); }
     else if (!event.shiftKey && active === last) { event.preventDefault(); first.focus(); }
   };
-  const onRoute = () => close();
+  const onRoute = () => { if (dialog.open) close(); };
   toggle.addEventListener('click', onToggle);
   dialog.addEventListener('cancel', onCancel);
   dialog.addEventListener('close', onClose);

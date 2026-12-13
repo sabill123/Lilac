@@ -71,7 +71,7 @@ const MOBILE_NAV = ['home', 'concerts', 'fanclub', 'community', 'my'];
 let contentLocalization:ReturnType<typeof installContentLocalization>|null=null;
 let cleanupHeaderClock: (()=>void)|undefined;
 let cleanupProductNavigation: (() => void) | undefined;
-const navLabel = (k: string) => (k === 'howto' ? (getLocale() === 'ja' ? '日韓ガイド' : '한일 길잡이') : k === 'assist' ? (getLocale() === 'ja' ? '入会・注文の入力サポート' : '가입·주문 입력 도우미') : k === 'cm.nav' ? ct('nav') : t(k));
+const navLabel = (k: string) => (k === 'howto' ? (getLocale() === 'ja' ? '入会・チケット情報' : '가입·예매 자료실') : k === 'assist' ? (getLocale() === 'ja' ? '翻訳・記入例' : '번역·입력 예시') : k === 'cm.nav' ? ct('nav') : t(k));
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -101,7 +101,7 @@ function renderShell() {
           <div class="ed-menu" id="edMenu" hidden>
             <p class="ed-menu-h">${esc(t('ed.menu'))}</p>
             <div class="ed-links" role="radiogroup" aria-label="${t('ed.label')}">
-              ${eds.map((e) => `<button type="button" role="radio" aria-checked="${e === ed}" data-ed="${e}" tabindex="${e === ed ? 0 : -1}"><b>${esc(t(`ed.${e}`))}</b><span>${esc(t(`ed.${e}.desc`))}</span></button>`).join('')}
+              ${eds.map((e) => `<button type="button" role="radio" aria-checked="${e === ed}" data-ed="${e}" tabindex="${e === ed ? 0 : -1}"><b>${esc(t(`ed.${e}`))}</b></button>`).join('')}
             </div>
             <div class="ed-lang"><span>${esc(t('lang'))}</span><button type="button" id="langBtn" data-lang="ko" aria-pressed="${getLocale() === 'ko'}">한국어</button><button type="button" data-lang="ja" aria-pressed="${getLocale() === 'ja'}">日本語</button></div>
             <details class="ed-translation"><summary>${getLocale()==='ja'?'翻訳設定':'번역 설정'}</summary><div class="content-language-bar" id="contentLanguageBar"></div></details>
@@ -113,7 +113,8 @@ function renderShell() {
     <nav class="gnb-m" aria-label="${getLocale() === 'ja' ? 'メニュー' : '메뉴'}"><div class="gnb-m-in">${NAV.map((n) => `<a href="${n.href}" data-r="${n.r}">${navLabel(n.k)}</a>`).join('')}</div></nav>`;
   $('mnav').innerHTML = MOBILE_NAV.map((r) => {
     const n = NAV.find((x) => x.r === r) || { r: 'my', href: '#/my', k: 'nav.my', ic: 'i-user' };
-    return `<a href="${n.href}" data-r="${n.r}">${icon(n.ic)}<span>${navLabel(n.k)}</span></a>`;
+    const short: Record<string,string> = { concerts:'公演', fanclub:'FC', community:'掲示板', my:'マイページ' };
+    return `<a href="${n.href}" data-r="${n.r}" aria-label="${esc(navLabel(n.k))}">${icon(n.ic)}<span>${getLocale()==='ja' && short[r] || navLabel(n.k)}</span></a>`;
   }).join('');
   $('ftr').innerHTML = `<div class="ftr-in">
       <div class="ftr-brand"><b>Lilac</b><p>${t('foot.note')}</p></div>
@@ -245,7 +246,7 @@ async function route() {
   markNav();
   window.scrollTo({ top: 0 });
   root.classList.remove('is-ready');
-  const titles: Record<string, string> = { '': t('nav.home'), concerts: t('nav.concerts'), news: t('nav.news'), assist: getLocale() === 'ja' ? '入会・注文の入力サポート' : '가입·주문 입력 도우미', fanclub: t('nav.fanclub'), guide: t('nav.guide'), howto: getLocale() === 'ja' ? '日韓ガイド' : '한일 길잡이', goods: t('nav.goods'), chart: t('nav.chart'), artists: t('nav.artists'), artist: t('nav.artists'), my: t('nav.my'), login: t('auth.login'), signup: t('auth.signup'), search: t('search.go'), release: t('g.compare'), status: t('foot.status') };
+  const titles: Record<string, string> = { '': t('nav.home'), concerts: t('nav.concerts'), news: t('nav.news'), assist: getLocale() === 'ja' ? '翻訳・記入例' : '번역·입력 예시', fanclub: t('nav.fanclub'), guide: t('nav.guide'), howto: getLocale() === 'ja' ? '入会・チケット情報' : '가입·예매 자료실', goods: t('nav.goods'), chart: t('nav.chart'), artists: t('nav.artists'), artist: t('nav.artists'), my: t('nav.my'), login: t('auth.login'), signup: t('auth.signup'), search: t('search.go'), release: t('g.compare'), status: t('foot.status') };
   document.title = `${titles[s || ''] || 'Lilac'} · Lilac`;
   await renderInto(root, alive, s, a, b);
   if (alive()) { root.classList.add('is-ready'); markPlaying(); watchTicketRoute(root); if (nav.back) navRestoreScroll(nav.y, alive); }

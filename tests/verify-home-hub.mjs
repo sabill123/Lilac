@@ -110,11 +110,11 @@ await check('order: empty sources retain tickets and visiting, do not invent fes
 await check('content: help links, safe identities, unknown fanclub conditions, Japanese strings, no rejected layouts', async () => {
   homeData = full(); clubs = [{ found: true, artistId: 'new/group', artist: '<Artist>', name: '<Club>', overseas: 'unknown', fees: null, checkedAt: '2026-10-25T00:00:00Z' }];
   await home.renderHome(root, () => true); await flush(); const h = root.innerHTML;
-  const nav = h.match(/<nav class="h-shortcuts"[^>]*>(.*?)<\/nav>/s)[1]; for (const url of ['#/fanclub', '#/goods', '#/assist', '#/community']) assert.ok(nav.includes(`href="${url}"`)); assert.match(nav, /상품 사진/); assert.match(nav, /가나 형식/);
+  const nav = h.match(/<nav class="h-shortcuts"[^>]*>(.*?)<\/nav>/s)[1]; for (const url of ['#/fanclub', '#/goods', '#/assist', '#/community']) assert.ok(nav.includes(`href="${url}"`)); assert.match(nav, /앨범·굿즈/); assert.match(nav, /번역·입력 예시/); assert.doesNotMatch(nav, /<small|<p[ >]/);
   assert.doesNotMatch(h, /hub-head|hub-search|<details class="hub-stage"|h-discovery(?:["\s])/);
   assert.ok(h.includes('#/community/a%2Fb')); assert.ok(h.includes('&lt;Artist&gt;'));
   assert.match(box.innerHTML, /#\/fanclub\/new%2Fgroup/); assert.match(box.innerHTML, /해외 조건 미확인/); assert.match(box.innerHTML, /회비 미확인/); assert.match(box.innerHTML, /&lt;Club&gt;/); assert.match(box.innerHTML, /원문 수집/);
-  locale = 'ja'; await home.renderHome(root, () => true); await flush(); assert.match(root.innerHTML, /日韓翻訳・入力サポート/); assert.match(root.innerHTML, /アーティストごとの条件・会費/); assert.match(root.innerHTML, /これからのチケット受付/); assert.match(root.innerHTML, /日本チャート TOP 10/);
+  locale = 'ja'; await home.renderHome(root, () => true); await flush(); assert.match(root.innerHTML, /翻訳・記入例/); assert.match(root.innerHTML, /ファンクラブ入会/); assert.match(root.innerHTML, /これからのチケット受付/); assert.match(root.innerHTML, /日本チャート TOP 10/);
 });
 
 /* ================= cover hydration ================= */

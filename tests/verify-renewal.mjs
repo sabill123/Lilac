@@ -173,4 +173,15 @@ const H = load('howto-data.ts');
   assert.ok(/@media \(prefers-reduced-motion: reduce\)/.test(css) && /@media \(max-width: 720px\)/.test(css) && /\.pg-b \{[^}]*min-width: 44px; height: 44px/.test(css), '움직임 줄이기·휴대폰 규칙·44px 조작 영역');
   pass('wiring: renewal.css last, #/howto route+nav, numbered pager, themed boards, how-to boxes, list memory, non-agency wording, no gradient text/glow/emoji');
 }
+{
+  const community = read('pages/community.ts'), howto = read('pages/howto.ts');
+  const sections = [community, howto, read('pages/artists.ts'), read('pages/home.ts')].join('\n');
+  assert.doesNotMatch(sections,/FAN BOARD|FAN GUIDE|rn-eyebrow|fb-hero-copy|fb-fab|fb-compose|ah-tiles|hw-no|hw-lead|hwb-lead|h-release-note|h-fc-intro|themeLabel\(/);
+  assert.match(community,/=== 'cards' \? 'cards' : 'rows'/);
+  assert.match(community,/no-threads/);
+  assert.match(howto,/params.get\('topic'\)/); assert.match(howto,/params.get\('kind'\)/);
+  assert.match(howto,/esc\(s.title\)/); assert.match(howto,/esc\(site\)/); assert.match(howto,/esc\(s.by\)/);
+  assert.match(howto,/CHECKED.replace/);
+  pass('reading order: no duplicate intro stacks, list first, empty board, addressable source filters and provenance');
+}
 console.log(`\n${passed} checks passed`);
