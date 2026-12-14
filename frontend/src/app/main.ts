@@ -93,12 +93,12 @@ function renderShell() {
       <nav class="gnb" aria-label="${getLocale() === 'ja' ? 'メインメニュー' : '주 메뉴'}">
         ${NAV.filter((n) => ['community', 'fanclub', 'howto', 'concerts', 'goods'].includes(n.r)).map((n) => `<a href="${n.href}" data-r="${n.r}">${navLabel(n.k)}</a>`).join('')}
       </nav>
-      <form class="header-search" role="search"><label class="sr-only" for="headerQuery">${t('search.go')}</label>${icon('i-search')}<input id="headerQuery" name="q" type="search" maxlength="160" placeholder="${getLocale() === 'ja' ? 'アーティスト・公演を検索' : '아티스트·공연 검색'}" autocomplete="off"><button type="submit" aria-label="${t('search.go')}">${icon('i-chev-r', 'ic sm')}</button></form>
+      <form class="header-search" role="search"><label class="sr-only" for="headerQuery">${t('search.go')}</label><input id="headerQuery" name="q" type="search" maxlength="160" placeholder="${getLocale() === 'ja' ? 'アーティスト・公演を検索' : '아티스트·공연 검색'}" autocomplete="off"><button type="submit" aria-label="${t('search.go')}">${icon('i-search')}</button></form>
       ${productNavigationHtml([...NAV.map(n => ({ r: n.r, href: n.href, label: navLabel(n.k) })), { r: 'my', href: '#/my', label: t('nav.my') }, ...['guide', 'about', 'faq', 'terms', 'privacy', 'contact', 'status'].map(r => ({ r, href: `#/${r}`, label: t(r === 'guide' ? 'nav.guide' : `foot.${r}`) })), ...(!state.me ? [{ r: 'login', href: '#/login', label: t('nav.login') }] : [])], getLocale() === 'ja')}
       <div class="hdr-tools"><div class="header-server-time" id="headerServerClock"></div>
         <a class="hdr-ic m-search" href="#/search" aria-label="${t('search.go')}">${icon('i-search')}</a>
         <div class="edp">
-          <button type="button" class="ed-btn" id="edBtn" aria-haspopup="true" aria-expanded="false" aria-controls="edMenu" title="${esc(t('ed.label'))}">${icon('i-globe', 'ic sm')}<span>${esc(t(`ed.short.${ed}`))}</span></button>
+          <button type="button" class="ed-btn" id="edBtn" aria-haspopup="true" aria-expanded="false" aria-controls="edMenu" title="${esc(t('ed.label'))}">${icon('i-globe', 'ic sm')}<span>${esc(t(`ed.short.${ed}`))}</span>${icon('i-chev-r','ic ed-caret')}</button>
           <div class="ed-menu" id="edMenu" hidden>
             <p class="ed-menu-h">${esc(t('ed.menu'))}</p>
             <div class="ed-links" role="radiogroup" aria-label="${t('ed.label')}">
@@ -108,7 +108,7 @@ function renderShell() {
             <details class="ed-translation"><summary>${getLocale()==='ja'?'翻訳設定':'번역 설정'}</summary><div class="content-language-bar" id="contentLanguageBar"></div></details>
           </div>
         </div>
-        ${state.me ? `<a class="hdr-me" href="#/my" aria-label="${t('nav.my')}"><span>${esc((state.me.name || '?').slice(0, 1))}</span></a>` : `<a class="hdr-login" href="#/login">${t('nav.login')}</a>`}
+        ${state.me ? `<a class="hdr-me" href="#/my" data-r="my" aria-label="${t('nav.my')} · ${getLocale()==='ja'?'プロフィール':'프로필'}" title="${esc(state.me.name || t('nav.my'))}">${icon('i-profile','ic profile-avatar')}</a>` : `<a class="hdr-login" href="#/login" data-r="my">${icon('i-user')}<span>${t('nav.login')}</span></a>`}
       </div>
     </div>
     <nav class="gnb-m" aria-label="${getLocale() === 'ja' ? 'メニュー' : '메뉴'}"><div class="gnb-m-in">${NAV.map((n) => `<a href="${n.href}" data-r="${n.r}">${navLabel(n.k)}</a>`).join('')}</div></nav>`;
@@ -178,7 +178,7 @@ function markNav() {
   const s = seg()[0] || 'home';
   const map: Record<string, string> = { release: 'goods', artist: 'artists', search: '', login: 'my', signup: 'my', guide: '', track: 'chart', e: 'concerts', concert: 'concerts' };
   const cur = map[s] ?? s;
-  document.querySelectorAll<HTMLAnchorElement>('.gnb a, .gnb-m a, .product-menu-links a, #mnav a').forEach((a) => {
+  document.querySelectorAll<HTMLAnchorElement>('.gnb a, .gnb-m a, .product-menu-links a, #mnav a, .hdr-me, .hdr-login').forEach((a) => {
     const on = a.dataset.r === cur;
     a.classList.toggle('on', on);
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');

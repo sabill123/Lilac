@@ -11,14 +11,7 @@
 }
 .home-cover .cover-visual:active {cursor:grabbing}
 #hdr.hdr[data-on-cover]:has(+ .is-home .home-cover) {background:transparent;border-color:transparent;box-shadow:none}
-#hdr[data-on-cover]:has(+ .is-home) :is(.logo,.gnb a,.ed-btn,.hdr-login,.m-search,.product-menu-toggle,.lc-server-clock,.lc-sc-time,.lc-sc-label) {color:#fff;background:none;box-shadow:none}
-#hdr[data-on-cover]:has(+ .is-home) .hdr-me {color:#23192b;background:#e5d1fa}
-#hdr[data-on-cover]:has(+ .is-home) .hdr-me span {color:inherit}
-#hdr[data-on-cover]:has(+ .is-home) :is(.ed-btn,.hdr-login) {border-color:rgb(255 255 255 / .45)}
-#hdr[data-on-cover]:has(+ .is-home) :is(.gnb a,.ed-btn,.product-menu-toggle,.hdr-login):hover {background:rgb(255 255 255 / .12)}
-#hdr[data-on-cover]:has(+ .is-home) .header-search {border:1px solid rgb(255 255 255 / .33);background:rgb(13 8 24 / .25);color:#fff}
-#hdr[data-on-cover]:has(+ .is-home) .header-search :is(input,button,.ic) {color:#fff;background:none}
-#hdr[data-on-cover]:has(+ .is-home) .header-search input::placeholder {color:rgb(255 255 255 / .85)}
+#hdr[data-on-cover]:has(+ .is-home) :is(.logo,.gnb a) {color:#fff;background:none;box-shadow:none}
 #hdr[data-on-cover]:has(+ .is-home) .gnb a:focus-visible,.home-cover :is(button,select,a):focus-visible {outline:2px solid currentColor;outline-offset:-3px}
 .home-cover .cover-shade {z-index:2;background:linear-gradient(180deg,rgba(10,7,20,.8) 0%,rgba(10,7,20,.29) 13%,transparent 30%),linear-gradient(0deg,rgba(10,6,19,.94),rgba(10,6,19,.58) 20%,transparent 60%),linear-gradient(35deg,rgba(10,6,19,.39),transparent 53%)}
 .home-cover .cover-photo,.cover-wash,.cover-bleed {pointer-events:none;-webkit-user-drag:none}

@@ -10,7 +10,7 @@ import type { ArtistLite, Concert, Release, News } from '../cards';
 
 export async function renderSearch(root: HTMLElement, alive: () => boolean) {
   const q = (params().get('q') || '').trim();
-  root.innerHTML = `<div class="task-page task-search">${!q ? `<section class="page-head"><h1>${t('search.go')}</h1></section>` : ''}<label class="task-search-label" for="searchQuery">${t('search.ph')}</label><form class="bigsearch" id="sForm" role="search">${icon('i-search')}<input id="searchQuery" type="search" name="q" value="${esc(q)}" placeholder="${t('search.ph')}" autocomplete="off" aria-label="${t('search.ph')}"${q ? '' : ' autofocus'}><button class="btn btn-solid">${t('search.go')}</button></form>
+  root.innerHTML = `<div class="task-page task-search">${!q ? `<section class="page-head"><h1>${t('search.go')}</h1></section>` : ''}<label class="task-search-label sr-only" for="searchQuery">${t('search.ph')}</label><form class="bigsearch" id="sForm" role="search">${icon('i-search')}<input id="searchQuery" type="search" name="q" value="${esc(q)}" placeholder="${t('search.ph')}" autocomplete="off" aria-label="${t('search.ph')}"${q ? '' : ' autofocus'}><button class="btn btn-solid">${t('search.go')}</button></form>
     ${q ? `<section class="page-head search-head"><h1>${esc(t('s.title', { q }))}</h1></section>` : ''}<div id="sBody" aria-busy="true">${skeletonRows(6)}</div></div>`;
   const form = root.querySelector<HTMLFormElement>('#sForm')!;
   form.addEventListener('submit', (e) => { e.preventDefault(); const v = String(new FormData(form).get('q') || '').trim(); if (v) location.hash = `#/search?q=${encodeURIComponent(v)}`; });
@@ -60,7 +60,7 @@ export async function renderMy(root: HTMLElement, alive: () => boolean) {
   }
   const follows = state.follows;
   root.innerHTML = `<div class="task-page task-my">
-    <section class="page-head my-head"><div><h1>${esc(state.me.name)}</h1><p class="muted">${esc(state.me.email)}</p></div><button class="btn btn-ghost" id="myOut">${t('my.logout')}</button></section>
+    <section class="page-head my-head">${icon('i-profile','ic profile-avatar')}<div><h1>${esc(state.me.name)}</h1><p class="muted">${esc(state.me.email)}</p></div><button class="btn btn-ghost" id="myOut">${t('my.logout')}</button></section>
     <section class="sec"><div class="sec-head"><h2>${t('my.follows')}</h2><a class="more" href="#/artists">${t('my.findArtists')}${icon('i-chev-r', 'ic xs')}</a></div>
       ${follows.length ? `<div class="chips">${follows.map((f) => `<a class="chip" href="${f.artistId.startsWith('name:') ? `#/artist/name/${encodeURIComponent(f.artistId.slice(5))}` : `#/artist/${encodeURIComponent(f.artistId)}`}">${esc(f.name || f.artistId)}</a>`).join('')}</div>` : emptyState(t('my.noFollows'), `<a class="btn btn-solid" href="#/artists">${t('my.findArtists')}</a>`)}
     </section>

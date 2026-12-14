@@ -322,11 +322,11 @@ async function renderPost(root: HTMLElement, alive: () => boolean, id: string, n
         <div class="pd-body">${bodyHtml(p.body, p.images)}</div>
         ${refsHtml(p.body)}
         <div class="fb-read-acts pd-acts">
-          <button type="button" class="vote" data-vote="1" aria-pressed="${my === 1}">${icon('i-up', 'ic')}<span>${ct('post.up')}</span><b>${p.up}</b></button>
-          <button type="button" class="vote is-down" data-vote="-1" aria-pressed="${my === -1}">${icon('i-down', 'ic')}<span>${ct('post.down')}</span><b>${p.down}</b></button>
+          <button type="button" class="vote" data-vote="1" aria-label="${ct('post.up')}" aria-pressed="${my === 1}">${icon('i-up', 'ic')}<span>${ct('post.up')}</span><b>${p.up}</b></button>
+          <button type="button" class="vote is-down" data-vote="-1" aria-label="${ct('post.down')}" aria-pressed="${my === -1}">${icon('i-down', 'ic')}<span>${ct('post.down')}</span><b>${p.down}</b></button>
           <span class="sp"></span>
-          <a class="vote is-plain" href="${galHref(b.id)}">${icon('i-rows', 'ic')}<span>${ct('post.list')}</span></a>
-          <button type="button" class="vote is-plain" data-share>${icon('i-share', 'ic')}<span>${ct('post.share')}</span></button>
+          <a class="vote is-plain" aria-label="${ct('post.list')}" href="${galHref(b.id)}">${icon('i-rows', 'ic')}<span>${ct('post.list')}</span></a>
+          <button type="button" class="vote is-plain" data-share aria-label="${ct('post.share')}">${icon('i-share', 'ic')}<span>${ct('post.share')}</span></button>
         </div>
       </article>
       <section class="pd-cmts" id="cmts">${commentsHtml()}</section>
@@ -429,7 +429,7 @@ async function renderWrite(root: HTMLElement, alive: () => boolean, id: string) 
       <p class="fb-tip">${L('출처와 확인 날짜를 적어 주세요. 대리 구매·양도 거래 글은 올릴 수 없습니다.', '出典と確認日を記載してください。代理購入・譲渡の募集は禁止です。')}</p>
       <ul class="wr-pics" aria-live="polite"></ul>
       <div class="wr-bar">
-        <label class="icon-btn wr-pick" aria-label="${ct('wr.photo')}">${icon('i-image', 'ic')}<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden></label>
+        <label class="icon-btn wr-pick" aria-label="${ct('wr.photo')}">${icon('i-image', 'ic')}<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple class="sr-only" aria-label="${ct('wr.photo')}"></label>
         <span class="wr-note">${ct('wr.photoNote')}</span>
         <span class="sp"></span>
         <label class="switch"><input type="checkbox" name="anon"><span class="switch-ui" aria-hidden="true"></span>${ct('wr.anonShort')}</label>
