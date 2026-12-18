@@ -4,9 +4,9 @@
     "title":"Vaundy JAPAN ARENA TOUR 2027-2028", "place":"国立代々木競技場 第一体育館", "city":["도쿄","東京"],
     "shows":["2028-02-11T18:00:00+09:00","2028-02-12T16:00:00+09:00"],
     "price":["지정석·스테이지 사이드백 ¥9,900 (세금 포함)","指定席・ステージサイドバック席 ¥9,900（税込）"],
-    "fees":["일본 외 거주자 · VAWS 월 US$5 / premium 연 US$80, 특전 배송 포함 US$95 (모두 세금 별도).","日本国外在住 · VAWS 月 US$5 / premium 年 US$80、特典発送あり US$95（すべて税別）。"],
+    "fees":["일본 외 거주자 · VAWS 월회비는 가입 화면 US$6, FAQ US$5로 달라 결제 전 확인 필요 / premium 연 US$80, 특전 배송 포함 US$95 (모두 세금 별도).","日本国外在住 · VAWS 月会費は入会ページUS$6、FAQ US$5のため決済前に要確認 / premium 年 US$80、特典発送あり US$95（すべて税別）。"],
     "notes":[["한 번에 하루만 신청하세요. 같은 날 여러 번 신청하면 마지막 신청만 유효합니다.","1回につき1公演。同じ公演への複数申込は最後の申込のみ有効です。"],["First Name은 이름, Last Name은 성입니다. 회원 등록 영문명·이메일과 일치시켜 주세요.","First Nameは名、Last Nameは姓です。登録済みの半角英字氏名・メールアドレスと一致させてください。"],["티켓 수령 번호는 등록한 휴대전화 번호와 같아야 합니다. 국가번호 없이 첫 0부터 입력하세요(한국 번호 예: 010…).","受取番号は登録済みの携帯番号と同じものを、国番号を付けず先頭から半角数字で入力してください。"],["Vaundy OFFICIAL APP으로 발권합니다. 공연일까지 같은 번호와 SMS 가능한 스마트폰을 유지하세요.","Vaundy OFFICIAL APPで発券。公演日まで同じ番号とSMS契約のあるスマートフォンを維持してください。"]],
-    "proof":["tokyo","tour","input","fees"],"join":"https://member.vaundy.jp/feature/entry", "deliveryDays":7,
+    "proof":["tokyo","tour","input","fees","vaentry"],"join":"https://member.vaundy.jp/feature/entry", "deliveryDays":7,
     "rounds":[
       {"key":"premium","name":"VAWS premium（海外在住）","open":"2026-12-14T18:00:00+09:00","end":"2026-12-20T23:59:00+09:00","result":"2026-12-25T18:00:00+09:00","annual":true,"max":4,"minAge":6,"companion":false,"jpPhone":false,"card":true,"foreign":true,"app":true,"apply":"https://member.vaundy.jp/feature/8ac6a75731b8e7035bac4c0bb4ada719?_normalbrowse_=1"},
       {"key":"vaws","name":"VAWS（海外在住）","open":"2026-12-21T12:00:00+09:00","end":"2026-12-27T23:59:00+09:00","result":"2027-01-09T18:00:00+09:00","annual":false,"max":4,"minAge":6,"companion":false,"jpPhone":false,"card":true,"foreign":true,"app":true,"apply":"https://member.vaundy.jp/feature/ARENATOUR_2728"}

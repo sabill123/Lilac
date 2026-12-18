@@ -55,7 +55,7 @@ export function coverVisual(s: CoverSlide, phase:0|1=0): string {
     <div class="cover-shade" aria-hidden="true"></div><div class="cover-copy">
       ${c?`<div class="cover-context"><span>${esc(c.country==='JP'?L('일본 현지','日本公演'):L('한국 공연','韓国公演'))}${status?' · '+esc(status):''}</span></div>`:''}
       <h2 class="cover-name" data-public-name>${esc(s.name)}</h2>${tour?`<p class="cover-tour" data-content-original-work translate="no">${esc(tour)}</p>`:''}
-      <a class="cover-community" href="${s.planHref?esc(s.planHref):c?'#/concert/'+encodeURIComponent(c.id):'#/fanclub/'+encodeURIComponent(s.artistId)}">${s.planHref?L('응모 조건 확인','申込条件を確認'):c?L('공연 일정','公演日程'):L('가입 조건','入会条件')}${icon('i-go')}</a>
+      <div class="me-cover-links"><a class="me-home-entry" href="#/fanclub/${encodeURIComponent(s.artistId)}">${L('가입 방법·회비','入会方法・会費')}${icon('i-go')}</a>${s.planHref||c?`<a class="cover-community" href="${s.planHref?esc(s.planHref):c?'#/concert/'+encodeURIComponent(c.id):'#/fanclub/'+encodeURIComponent(s.artistId)}">${s.planHref?L('응모 조건 확인','申込条件を確認'):c?L('공연 일정','公演日程'):L('가입 조건','入会条件')}${icon('i-go')}</a>`:''}</div>
     </div><p class="cover-image-error" hidden>${L('이미지를 불러오지 못했습니다. 아래에서 아티스트 정보를 확인하세요.','画像を取得できませんでした。下からアーティスト情報を確認できます。')}</p>`;
 }
 export function coverBelt(s: CoverSlide, ranking?:CoverRanking): string {

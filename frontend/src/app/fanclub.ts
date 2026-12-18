@@ -6,6 +6,7 @@ import { esc, icon, img, money, fmtDateTime, untilText, ticketNow, ticketInstant
 import { t, getLocale } from './i18n';
 import { buyerCurrency } from './state';
 import { platformOf, clubName, PLATFORM_NAME } from './fcguide';
+import type {Guide} from './membership/guides';
 import type { Amt, Residence } from './fcguide';
 
 export interface FcFacts {
@@ -77,19 +78,20 @@ export function fcName(fc: Fanclub) {
 }
 
 /* 아티스트 페이지의 팬클럽 — 상품 카드 한 장(자세한 가입 안내는 #/fanclub/<id> 상품 상세) + 열린 선행 접수 */
-export function fanclubSection(fc: Fanclub | null, artist: { id: string | null; name: string; photo?: string | null }, fx: { jpyKrw?: number } | null) {
+export function fanclubSection(fc: Fanclub | null, artist: { id: string | null; name: string; photo?: string | null }, fx: { jpyKrw?: number } | null, reviewed?:Guide) {
   if (!fc || fc.found === false || !fc.entry && !fc.home) return '';
   const f = fc.facts as (FcFacts & { residence?: Residence | null; image?: string | null; period?: string | null; fees: FcFacts['fees'] & { free?: boolean } }) | null;
   const plat = platformOf(fc);
   const now=ticketNow();
   const open = fc.windows.filter(w => !w.trade && (now===null || (ticketInstant(w.closesAt)??Infinity)>now));
-  const club = clubName(fc.name || f?.name) || (plat === 'weverse' ? 'Weverse Membership' : `${artist.name} ${t('fc.official')}`);
+  const plan=reviewed&&(getLocale()==='ja'||!reviewed.ovs?reviewed.jp:reviewed.ovs)[0];
+  const club = reviewed?.club||clubName(fc.name || f?.name) || (plat === 'weverse' ? 'Weverse Membership' : `${artist.name} ${t('fc.official')}`);
   const ovsState = plat === 'familyclub' ? 'no' : f?.overseas || 'unknown';
   const ov = f?.residence?.overseas?.annual || null;
   const annual: Amt | null = ov || (f?.fees?.annual ? { v: f.fees.annual, cur: 'JPY' } : null);
-  const price = f?.fees?.free ? t('fcp.free') : annual ? (annual.cur === 'USD' ? `${annual.v} USD` : money(annual.v, 'JPY')) : f?.fees?.monthly ? money(f.fees.monthly, 'JPY') : '';
-  const per = f?.fees?.free ? '' : annual ? t('fc.perYear') : f?.fees?.monthly ? t('fc.perMonth') : '';
-  const krw = annual && annual.cur === 'JPY' ? approx(annual.v, fx) : '';
+  const price = plan?plan.price:f?.fees?.free ? t('fcp.free') : annual ? (annual.cur === 'USD' ? `${annual.v} USD` : money(annual.v, 'JPY')) : f?.fees?.monthly ? money(f.fees.monthly, 'JPY') : '';
+  const per = plan?plan.title[+(getLocale()==='ja')]:f?.fees?.free ? '' : annual ? t('fc.perYear') : f?.fees?.monthly ? t('fc.perMonth') : '';
+  const krw = !plan&&annual && annual.cur === 'JPY' ? approx(annual.v, fx) : '';
   const href = artist.id ? `#/fanclub/${encodeURIComponent(artist.id)}` : withUtm(fc.entry || fc.home, 'fanclub_join');
   return `<section class="sec fc" id="fanclub">
     <div class="sec-head"><h2>${t('fc.title')}</h2></div>
@@ -98,7 +100,7 @@ export function fanclubSection(fc: Fanclub | null, artist: { id: string | null; 
       <span class="fcp-body">
         ${PLATFORM_NAME[plat] ? `<span class="fcp-kicker">${esc(PLATFORM_NAME[plat])}</span>` : ''}
         <b class="fcp-name">${esc(club)}</b>
-        <span class="fcp-price">${price ? `<strong>${esc(price)}</strong><em>${esc(per)}${ov ? ` · ${esc(t('fcl.ovs'))}` : ''}</em>${krw ? `<small>${esc(krw)}</small>` : ''}` : `<em>${esc(t('fcp.seePage'))}</em>`}</span>
+        <span class="fcp-price">${price ? `<strong>${esc(price)}</strong><em>${esc(per)}${!plan&&ov ? ` · ${esc(t('fcl.ovs'))}` : ''}</em>${krw ? `<small>${esc(krw)}</small>` : ''}` : `<em>${esc(t('fcp.seePage'))}</em>`}</span>
         <span class="fcp-flags">${ovsState === 'yes' ? `<i class="ok">${esc(t('fc.overseas.yes2'))}</i>` : ovsState === 'no' ? `<i class="ng">${esc(t('fc.overseas.no2'))}</i>` : ''}${f?.languages?.includes('한국어') && getLocale() === 'ko' ? `<i>${esc(t('fc.step1.ko'))}</i>` : ''}${open.length ? `<i class="hot">${esc(t('fcp.openNow'))} ${open.length}</i>` : ''}</span>
       </span>
       <span class="fcp-go">${t('fc.howLink')}${icon('i-chev-r', 'ic xs')}</span>

@@ -155,6 +155,7 @@ test('detail outbound URLs reject executable schemes, internal guide links remai
   assert.ok(!html.includes('javascript:')); assert.ok(!html.includes('data:text/html')); assert.ok(html.includes('#/guide/kr'));
 });
 const fcList = load('frontend/src/app/pages/fanclub.ts', {}, {
+  '../membership/guides':{},'../membership/desk':{},
   './_safety': safety, '../../api': {}, '../state': {}, '../i18n': { getLocale: () => 'ko' }, '../ui': ui, '../cards': {}, '../fanclub': {}, '../fcguide': {}, '../fcknow': { platKey: () => null, PLATFORM_KNOW: {} },
 });
 test('fanclub cache notice distinguishes stale versus refresh failure', () => {

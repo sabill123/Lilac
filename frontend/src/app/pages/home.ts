@@ -1,3 +1,4 @@
+import {matchGuide,region,stamp} from '../membership/desk';
 import {directory,findNotice,route} from '../pilot/common';
 import {phase} from '../pilot/rules';
 import { artistMarqueeHtml, mountArtistMarquee } from '../artist-marquee';
@@ -48,7 +49,7 @@ interface HomeData {
 }
 type Money = { v: number; cur: string } | null;
 interface FanclubItem {
-  artistId: string; artist: string; artistLatin?: string | null; artistKo?: string | null; photo?: string | null; image?: string | null;
+  artistId: string; artist: string; artistLatin?: string | null; artistKo?: string | null; entry?:string; saleOpen?:boolean|null;cache?:{state?:string;lastError?:string|null};photo?: string | null; image?: string | null;
   found: boolean; name: string | null; checkedAt?: string | null; platform?: string | null; overseas?: string; languages?: string[];
   fees?: { annual: number | null; monthly: number | null; currency: string; overseasAnnualUsd?: number | null; free?: boolean } | null;
   residence?: { jp?: { annual: Money; monthly: Money } | null; overseas?: { annual: Money; monthly: Money } | null } | null;
@@ -82,19 +83,20 @@ function feeOf(f: FanclubItem) {
   return L('회비 미확인', '会費未確認');
 }
 function fanclubCard(f: FanclubItem, open: number) {
-  const overseas = f.overseas === 'yes';
+  const g=matchGuide({...f,photo:f.photo||null});const plan=g?.[region(g)]?.[0];
+  const overseas = f.overseas === 'yes'&&!f.cache?.lastError&&f.cache?.state!=='stale';
   const overseasLabel = overseas ? L('해외 가입 가능 안내', '海外入会の案内あり') : f.overseas === 'no' ? L('해외 가입 제한 안내', '海外入会制限の案内あり') : L('해외 조건 미확인', '海外条件は未確認');
   const koUi = (f.languages || []).includes('한국어');
-  const fee = feeOf(f);
+  const fee = plan?plan.price+'<small>'+esc(plan.title[+(getLocale()==='ja')])+'</small>':feeOf(f);
   return `<li><a class="h-fc" href="#/fanclub/${encodeURIComponent(f.artistId)}">
-    ${img(f.image || f.photo, '', 'square', { ratio: '4/3', initial: f.artist })}
+    ${img(g?.photo || f.image || f.photo, '', 'square', { ratio: '4/3', initial: f.artist })}
     <span class="h-fc-body">
       <span class="h-fc-artist">${esc(artistName({ name: f.artist, nameOriginal: f.artistLatin || null }))}</span>
-      <b class="h-fc-name">${esc(f.name || L('공식 팬클럽', '公式ファンクラブ'))}</b>
-      <span class="h-fc-tags"><span class="v2-tag${overseas ? ' is-accent' : ''}">${overseasLabel}</span>${koUi ? `<span class="v2-tag">${L('한국어 화면', '韓国語あり')}</span>` : ''}${open ? `<span class="v2-tag is-hot">${L(`선행 접수 ${open}`, `先行受付 ${open}`)}</span>` : ''}</span>
-      ${f.checkedAt ? `<small class="h-fc-checked">${L('원문 수집','原文取得')} ${esc(fmtDay(f.checkedAt.slice(0,10),{year:true}))}</small>` : ''}
+      <b class="h-fc-name">${esc(g?.club||f.name || L('공식 팬클럽', '公式ファンクラブ'))}</b>
+      <span class="h-fc-tags"><span class="v2-tag${overseas ? ' is-accent' : ''}">${plan?esc(plan.pay[+(getLocale()==='ja')]):overseasLabel}</span>${koUi ? `<span class="v2-tag">${L('한국어 화면', '韓国語あり')}</span>` : ''}${open ? `<span class="v2-tag is-hot">${L(`선행 접수 ${open}`, `先行受付 ${open}`)}</span>` : ''}</span>
+      ${plan?'<small class="h-fc-checked">'+L('자료 확인','確認日')+' '+stamp()+'</small>':f.checkedAt ? `<small class="h-fc-checked">${L('원문 수집','原文取得')} ${esc(fmtDay(f.checkedAt.slice(0,10),{year:true}))}</small>` : ''}
     </span>
-    <span class="h-fc-side">${fee ? `<span class="h-fc-fee">${fee}</span>` : ''}<span class="h-fc-go">${L('조건·입력 도움', '条件・入力サポート')}${icon('i-chev-r', 'ic xs')}</span></span>
+    <span class="h-fc-side">${fee ? `<span class="h-fc-fee">${fee}</span>` : ''}<span class="h-fc-go">${L('가입 방법·결제', '入会方法・決済')}${icon('i-chev-r', 'ic xs')}</span></span>
   </a></li>`;
 }
 

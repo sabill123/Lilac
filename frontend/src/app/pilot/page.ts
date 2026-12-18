@@ -1,3 +1,5 @@
+import {guide} from '../membership/guides';
+import {picture} from '../membership/desk';
 import { esc, ticketNow, toast } from '../ui';
 import { sharedServerClock } from '../server-clock';
 import { assess, phase } from './rules';
@@ -29,7 +31,8 @@ const proofWords: Record<string, string[]> = {
   tokyo: ['접수 공지', '受付案内'],
   tour: ['공연 유의사항', '公演注意事項'],
   input: ['입력 방법', '記入方法'],
-  fees: ['해외 회비', '海外会費'],
+  fees: ['회비 FAQ', '会費FAQ'],
+  vaentry:['공식 입회 요금','公式入会料金'],
   mga: ['가입 요금', '入会料金'],
   shadow: ['동행인·입장', '同行者・入場'],
   mgtour: ['공연 일정', '日程'],
@@ -117,7 +120,7 @@ export async function renderPlan(root: HTMLElement, alive: () => boolean, slug?:
     a: Answers | null = null,
     show = n.shows[0] || '';
   document.title = n.name + ' · ' + tr(n.city) + ' | Lilac';
-  root.innerHTML = `<div class="plan-page" translate="no"><header><a href="#/concerts">${l('공연·티켓', '公演・チケット')}</a> / ${tr(n.city)}<h1>${esc(n.title)}</h1><p>${esc(n.place)} · ${tr(n.price)}</p>${n.shows.length ? `<p>${l('공연', '公演')} · ${n.shows.map(fmt).join(' / ')}</p>` : ''}<small>KST / JST (UTC+9)</small></header>
+  root.innerHTML = `<div class="plan-page" translate="no"><header class="me-marquee" data-band="${esc(n.artist)}">${picture(guide(n.artist)?.photo)}<div><a href="#/concerts">${l('공연·티켓', '公演・チケット')}</a> / ${tr(n.city)}<h1>${esc(n.title)}</h1><p>${esc(n.place)} · ${tr(n.price)}</p>${n.shows.length ? `<p>${l('공연', '公演')} · ${n.shows.map(fmt).join(' / ')}</p>` : ''}<small>KST / JST (UTC+9)</small></div></header>
     <section class="pl-intro"><h2>${archived ? l('지난 선예매 기록', '過去の先行受付') : l('해외 거주자 추첨 선행', '海外在住者向け抽選先行')}</h2><p>${tr(n.fees)}</p>${archived ? '' : `<p>${l('연간 가입 전, 월간 회원도 가능한 다음 접수를 비교하세요.', '年会費を支払う前に、月会員も対象の次回受付と比較してください。')}</p>`}<div class="pl-tools">${ext(n.join, l('공식 회원 안내', '公式会員案内'))}<a href="#/fanclub/${encodeURIComponent(n.artist)}">${l('가입 방법', '入会手順')}</a><a href="#/my">MY →</a></div></section>
     ${archived ? '' : form(n)}<section class="pl-compare"><h2>${esc(n.name)} · ${tr(n.city)} ${l('접수별 조건', '受付ごとの条件')}</h2><p data-proof role="status"></p>
     ${!archived ? `<label>${l('관람할 공연 선택', '希望公演を選択')}<select data-show>${n.shows.map((s) => `<option value="${s}">${fmt(s)}</option>`).join('')}</select></label>` : ''}

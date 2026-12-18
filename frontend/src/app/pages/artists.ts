@@ -1,3 +1,4 @@
+import {guide} from '../membership/guides';
 import {related} from '../pilot/common';
 import { safeExternal } from './_safety';
 import { api } from '../../api';
@@ -106,7 +107,8 @@ export async function renderArtist(root: HTMLElement, alive: () => boolean, key:
   const joinHelp = p.id ? '#/fanclub/' + encodeURIComponent(p.id) : '#/fanclub';
   const shows = p.concerts || [];
   shows.forEach((c) => concertRegistry.set(c.id, c));
-  const fc = p.fanclub && p.fanclub.found !== false ? p.fanclub : null;
+  const saved=p.id?guide(p.id):undefined;
+  const fc = p.fanclub && p.fanclub.found !== false ? p.fanclub : saved?{name:saved.club,entry:saved.entry,home:saved.entry,platform:null,facts:null,windows:[],tours:[]}:null;
   const sections: [HubSection, string][] = [
     ['community', AL('커뮤니티', 'コミュニティ')], ['fanclub', AL('팬클럽', 'ファンクラブ')], ['shows', AL('공연·티켓', '公演・チケット')],
     ['releases', AL('발매·굿즈', 'リリース・グッズ')], ['news', AL('소식', 'ニュース')], ['tracks', AL('인기곡', '人気曲')],
@@ -129,7 +131,7 @@ export async function renderArtist(root: HTMLElement, alive: () => boolean, key:
     + '<nav class="ah-nav" aria-label="' + esc(AL('아티스트 페이지 메뉴', 'アーティストページのメニュー')) + '"><div class="ah-nav-in">' + sections.map(([k, l], i) => '<button type="button" data-ah-jump="' + k + '"' + (i === 0 ? ' aria-current="true"' : '') + '>' + esc(l) + '</button>').join('') + '</div></nav>'
     + '<div class="ah-body">' + related(p.id)
     + (p.id ? '<section class="sec ah-sec" id="ah-community"><div class="sec-head"><h2>' + AL('최근 글', '新着投稿') + '</h2><a class="more" href="' + community + '">' + ct('art.galleryGo') + icon('i-chev-r', 'ic xs') + '</a></div><div class="ar-gal">' + skeletonRows(4, 'sk-line') + '</div></section>' : '')
-    + '<section class="sec ah-sec" id="ah-fanclub">' + (fanclubSection(p.fanclub, { id: p.id, name: p.name, photo }, fx) || '<div class="sec-head"><h2>' + AL('공식 팬클럽', '公式ファンクラブ') + '</h2></div>' + emptyState(AL('확인된 팬클럽 정보가 없습니다.', '確認済みのファンクラブ情報はありません。'))) + '</section>'
+    + '<section class="sec ah-sec" id="ah-fanclub">' + (fanclubSection(fc, { id: p.id, name: p.name, photo }, fx,saved&&fc?.entry===saved.entry?saved:undefined) || '<div class="sec-head"><h2>' + AL('공식 팬클럽', '公式ファンクラブ') + '</h2></div>' + emptyState(AL('확인된 팬클럽 정보가 없습니다.', '確認済みのファンクラブ情報はありません。'))) + '</section>'
     + '<div class="ah-howto">' + howtoBox({ id: p.id, name: p.name, origin: p.origin }, fc?.name || null) + '</div>'
     + '<section class="sec ah-sec" id="ah-shows"><div class="sec-head"><h2>' + t('a.shows') + '</h2><a class="more" href="#/concerts">' + AL('전체 공연', 'すべての公演') + icon('i-chev-r', 'ic xs') + '</a></div>' + (shows.length ? '<div class="grid-posters ah-posters">' + shows.map(posterCard).join('') + '</div>' : emptyState(t('a.noShows'))) + '</section>'
     + '<section class="sec ah-sec" id="ah-releases"><div class="sec-head"><h2>' + AL('발매·굿즈', 'リリース・グッズ') + '</h2><a class="more" href="#/goods?q=' + encodeURIComponent(p.names.find((n) => /[A-Za-z]/.test(n)) || p.name) + '">' + t('more') + icon('i-chev-r', 'ic xs') + '</a></div><div class="ah-releases" id="arReleases">' + skeletonRows(2, 'sk-square') + '</div><h3 class="ah-sub-h">' + t('a.goods') + '</h3><div class="grid-goods" id="arGoods">' + skeletonRows(4, 'sk-square') + '</div></section>'

@@ -1,0 +1,113 @@
+import { esc, icon, safeImage } from '../ui';
+import { safeExternal } from '../pages/_safety';
+import { getLocale } from '../i18n';
+import { guide, reviewDate } from './guides';
+import type { Guide, Plan, Side, Text } from './guides';
+const l = (ko: string, ja: string) => (getLocale() === 'ja' ? ja : ko);
+const tr = (pair: Text) => l(...pair);
+export const stamp = () => reviewDate.replaceAll('-', '.');
+export function outdated() {
+  return Date.now() - Date.parse(reviewDate + 'T00:00:00+09:00') > 7 * 86400000;
+}
+export function region(g: Guide): Side {
+  return g.ovs && getLocale() !== 'ja' ? 'ovs' : 'jp';
+}
+const tax = (o: Plan) => (o.price.startsWith('US') ? l('세금 별도', '税別') : l('세금 포함', '税込'));
+function out(url: string, label: string, cls = '') {
+  const href = safeExternal(url);
+  return href
+    ? `<a class="${cls}" target="_blank" rel="noopener noreferrer" href="${esc(href)}">${esc(label)}${icon('i-ext', 'ic xs')}</a>`
+    : '';
+}
+export function picture(url?: string | null) {
+  const src = safeImage(url);
+  return src
+    ? `<img src="${esc(src)}" alt="" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">`
+    : '';
+}
+export function cover(id: string, name: string, club: string, photo?: string | null, compact = false) {
+  const g = guide(id);
+  const poster = picture(g?.photo || photo);
+  const t = compact ? 'b' : 'h1';
+  return `<div class="me-art" data-band="${esc(id)}" translate="no">${poster}<div class="me-by"><span>${esc(name)}</span><${t}>${esc(club)}</${t}></div></div>`;
+}
+type Row = {
+  artistId: string;
+  photo: string | null;
+  entry?: string;
+  found: boolean;
+  saleOpen?: boolean | null;
+};
+export function matchGuide(x: Row) {
+  const g = guide(x.artistId);
+  return x.found && x.saleOpen !== false && g && x.entry === g.entry ? g : undefined;
+}
+export function shelf(rows: Row[]) {
+  const items = rows
+    .filter((x) => matchGuide(x))
+    .sort((a, b) => Number(!guide(a.artistId)?.photo) - Number(!guide(b.artistId)?.photo));
+  if (!items.length) return '';
+  return `<section class="me-shelf" aria-label="${l('가입 가이드', '入会ガイド')}">${items
+    .slice(0, 2)
+    .map((x) => {
+      const g = guide(x.artistId)!,
+        side = region(g),
+        o = g[side]![0];
+      return `<a class="me-feature" data-band="${esc(x.artistId)}" href="#/fanclub/${encodeURIComponent(x.artistId)}">${cover(x.artistId, g.name, g.club, x.photo, true)}<div class="me-stub"><span>${outdated() ? l('지난 자료 · ', '前回確認分・') : ''}${side === 'ovs' ? l('일본 외 거주', '海外在住') : l('일본 거주', '日本在住')} · ${tr(o.title)}<strong>${o.price} <small>${tax(o)}</small></strong></span><b>${l('가입 방법', '入会方法')}${icon('i-go')}</b></div></a>`;
+    })
+    .join('')}</section>`;
+}
+export function amount(g: Guide) {
+  const o = g[region(g)]![0];
+  return `<b>${o.price}</b><span>${tr(o.title)} · ${tax(o)}</span>`;
+}
+export function joinUrl(g: Guide, side: Side, existing = false) {
+  if (!g.plus) return g.entry;
+  const held = existing && g.plus !== 'mga';
+  return `https://secure.plusmember.jp/${g.plus}/1/regist/entry/fc_emtg_${held ? 'login' : 'regist'}?${side === 'ovs' ? 'fc_foreign_reg=1' + (g.plus === 'mga' ? '' : '&lang=ja') : 'lang=ja'}`;
+}
+export function guideBody(g: Guide, side: Side, o: Plan) {
+  const overseas = side === 'ovs';
+  const idChoice = g.plus && g.plus !== 'mga';
+  const area = overseas
+    ? '日本以外にお住まいの方'
+    : g.plus === 'produce101s2'
+      ? '日本国内にお住まいの方'
+      : '日本にお住まいの方';
+  const steps =
+    g.steps ||
+    ([
+      [
+        `공식 입회 안내에서 「${area}」(${overseas ? '일본 외 거주' : '일본 거주'})를 선택하세요.`,
+        `入会案内で「${area}」を選択。`,
+      ],
+      idChoice
+        ? [
+            'Plus member ID가 있으면 「お持ちの方」, 처음이면 「お持ちでない方」를 선택하고 이메일을 확인하세요.',
+            'Plus member IDの有無で「お持ちの方」「お持ちでない方」を選択し、メールを確認。',
+          ]
+        : [
+            '「新規入会はこちら」를 열고 본인 이메일을 사용하세요. 기존 회원이라면 먼저 로그인 상태를 확인하세요.',
+            '「新規入会はこちら」へ。本人のメールを使用。既存会員は先にログイン状況を確認。',
+          ],
+      overseas
+        ? [
+            '등록 국가 목록에 실제 거주국이 있는지 확인하세요. 영문명과 주소는 본인 정보로 입력하고, 국가를 선택할 수 없으면 중단하세요.',
+            '実際の居住国を選べるか確認。本人の氏名と住所を登録し、居住国を選べない場合は手続きを中止。',
+          ]
+        : [
+            '회원 정보에 본인 명의와 실제 일본 거주지 주소를 입력하세요.',
+            '会員情報に本人名義と実際の日本の住所を登録。',
+          ],
+      [
+        `「${o.title[1]}」에 해당하는 코스와 배송 여부를 확인하세요. 결제 후 공식 마이페이지에서 회원 상태와 만료일을 확인하세요.`,
+        `「${o.title[1]}」に該当するコースと発送の有無を確認。決済後はマイページで会員状態と期限を確認。`,
+      ],
+    ] as Text[]);
+  return `<p class="me-intro">${tr(g.intro)}</p><p class="me-choice">${overseas ? l('일본 외 거주', '日本国外') : l('일본 거주', '日本国内')} · ${tr(o.title)} · ${o.price} (${tax(o)})</p><ol class="me-path">${steps.map((x, i) => `<li><span>0${i + 1}</span><div>${tr(x)}${i === 0 ? out(g.entry, l('공식 입회 안내', '公式の入会案内')) : ''}${i === 1 && g.plus === 'mga' ? out(joinUrl(g, side), overseas ? l('일본 외 거주자 · 신규 입회', '日本国外・新規入会') : l('일본 거주자 · 신규 입회', '日本国内・新規入会')) : ''}${i === 1 && idChoice ? `<div>${out(joinUrl(g, side), l('ID 없음 · 신규', 'IDなし・新規'))}${out(joinUrl(g, side, true), l('ID 있음 · 로그인', 'IDあり・ログイン'))}</div>` : ''}</div></li>`).join('')}</ol>`;
+}
+export function receipt(g: Guide, o: Plan, side: Side) {
+  const entry = g.entry;
+  const area = side === 'ovs' ? l('일본 외 거주자', '日本国外在住') : l('일본 거주자', '日本在住');
+  return `<div class="me-price-detail${o.conflict ? ' me-conflict' : ''}"><p>${outdated() ? l('이전 확인 금액 · 공식 사이트에서 재확인', '前回の金額・公式で要確認') + ' · ' : ''}${area} · ${tax(o)}${o.conflict ? ' · ' + l('공식 가격 불일치', '公式記載に相違あり') : ''}</p><strong>${tr(o.note)}</strong><dl><dt>${l('결제', '支払い')}</dt><dd>${tr(o.pay)}</dd><dt>${l('갱신', '継続')}</dt><dd>${tr(o.renew)}</dd></dl><div class="me-sources">${out(entry, l('회비 원문', '入会ページ'))}${g.source ? out(g.source, l('공식 FAQ·결제', '公式FAQ・決済')) : ''}${g.extra ? out(g.extra, l('가입 규정·절차', '規約・手続き')) : ''}<span>${l('자료 확인', '確認日')} ${stamp()}</span></div></div>`;
+}

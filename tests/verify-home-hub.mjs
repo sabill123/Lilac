@@ -54,7 +54,7 @@ const modules = {
     if (url.includes('fanclub-list')) { if (clubFailure) throw Error('offline'); return { items: clubs }; }
     return { items: [], best: [], recent: [] };
   } },
-  '../pilot/common':{directory:()=>'',findNotice:()=>undefined},'../pilot/rules':{phase:()=> 'unknown'},
+  '../membership/desk':{matchGuide:()=>undefined},'../pilot/common':{directory:()=>'',findNotice:()=>undefined},'../pilot/rules':{phase:()=> 'unknown'},
   '../server-clock': { sharedServerClock:()=>({now:()=>null,state:()=>({uncertaintyMs:null}),watch:()=>()=>{},onChange:()=>()=>{},onDayChange:()=>()=>{}}),mountServerClock:()=>({destroy(){}}),ticketBoundaries:()=>[],SERVER_CLOCK_LABELS:{ko:{},ja:{}} },
   '../home-tickets': { plannedTickets:rows=>rows, homeTicketHtml:rows=>'<ol data-rows="'+rows.length+'"></ol>', updateTicketCountdowns(){} },
   '../home-planning': { upcomingHomeEvents:rows=>rows },
