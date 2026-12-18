@@ -52,7 +52,7 @@ function fixture({ footerPresent = true } = {}) {
   };
   let response = { ok: true, status: 200, json: async () => ({ fixture: 'ok' }) };
   const sandbox = {
-    document, Headers,
+    document, Headers, location: { protocol: 'https:' },
     localStorage: {
       getItem(key) { storageOps.push(['read', key]); return storage.get(key) ?? null; },
       setItem(key, value) { storageOps.push(['write', key]); storage.set(key, value); },
@@ -445,6 +445,26 @@ await check('preview 401s preserve local tokens/cookies and do not emit app logi
       'A gateway 401 must not destroy the local app token needed after leaving preview');
   }
 });
+await check('failed login does not invalidate an existing signed-in session', async () => {
+  const h = fixture();
+  h.preview.configurePublicPreview({readOnly:false});
+  h.respond({ok:false,status:401,json:async()=>({error:'Invalid login'})});
+  await assert.rejects(h.client.api('/api/auth/login',{method:'POST'}), e=>e.status===401);
+  assert.equal(h.client.getToken(),fixtureToken);
+  assert.equal(h.events.length,0);
+  assert.equal(h.cookieOps.length,0);
+});
+await check('a stale request cannot invalidate a newer signed-in session', async () => {
+  const h = fixture();
+  h.preview.configurePublicPreview({readOnly:false});
+  h.respond({ok:false,status:401,json:async()=>({error:'Expired'})});
+  const stale=h.client.api('/api/oshi',{method:'POST'});
+  h.client.setToken('replacement-fixture');
+  await assert.rejects(stale,e=>e.status===401);
+  assert.equal(h.client.getToken(),'replacement-fixture');
+  assert.equal(h.events.length,0);
+  assert.equal(h.cookieOps.length,1);
+});
 await check('local 401s still clear expired app credentials and notify only non-GET actions', async () => {
   for (const method of ['GET', 'POST']) {
     const h = fixture();
@@ -456,7 +476,8 @@ await check('local 401s still clear expired app credentials and notify only non-
       assert.equal(error.status, 401);
       return true;
     });
-    assert.deepEqual(h.storageOps, [['read', 'lilac.token'], ['remove', 'lilac.token']]);
+    // One read to send, one to confirm the failing request is still the active session.
+    assert.deepEqual(h.storageOps, [['read', 'lilac.token'], ['read', 'lilac.token'], ['remove', 'lilac.token']]);
     assert.equal(h.cookieOps.length, 1);
     assert.equal(h.cookieOps[0][0], 'write');
     assert.match(h.cookieOps[0][1], /lilac_token=;.*max-age=0/);

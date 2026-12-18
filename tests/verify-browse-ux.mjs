@@ -31,6 +31,9 @@ async function news(){const text=source('news.ts'),nodes=Object.fromEntries(['#n
 }
 async function searchAndAuth(){let query='absent',offline=false,locale='ko';const body=el(),form=el();form.querySelector=()=>el();const root={innerHTML:'',querySelector:k=>k==='#sBody'?body:form};
  const mod=load(source('misc.ts'),{'../../api':{api:async()=>{if(offline)throw Error('offline');return {artists:[],concerts:[],releases:[]};}},'../state':{state:{edition:'kr'},onChange:()=>{}},'../i18n':{t:(k,v)=>k+(v?.q||''),getLocale:()=>locale},'../ui':{...ui,params:()=>new URLSearchParams({q:query}),toast:()=>{}},'../cm-i18n':{ct:k=>k},'../cards':{}});
+ for(const lang of ['ko','ja']){locale=lang;for(const code of ['CONFLICT','UNAUTHENTICATED','WRONG_PASSWORD','WEAK_PASSWORD','INVALID_INPUT','RATE_LIMITED','PASSWORD_MISMATCH','READ_ONLY_PREVIEW','UNEXPECTED']){
+   const message=mod.accountError({code,message:'raw server response'},'login');assert.match(message,lang==='ja'?/[ぁ-んァ-ン]/:/[가-힣]/);assert.doesNotMatch(message,/raw server response/);
+ }}locale='ko';
  await mod.renderSearch(root,()=>true);for(const route of ['artists','concerts','releases'])assert.ok(body.innerHTML.includes(`href="#/${route}"`));assert.match(body.innerHTML,/검색어|표기/);assert.doesNotMatch(body.innerHTML,/trending/i);
  offline=true;await mod.renderSearch(root,()=>true);assert.match(body.innerHTML,/class="error"/);assert.doesNotMatch(body.innerHTML,/browse-search-recovery/);
  for(const language of ['ko','ja'])for(const mode of ['login','signup']){locale=language;mod.renderAuth(root,mode);assert.match(root.innerHTML,/id="authScope"/);assert.match(root.innerHTML,/aria-describedby="authScope"/);assert.match(root.innerHTML,/href="#\/artists"/);assert.match(root.innerHTML,/autocomplete="(?:current|new)-password"/);}

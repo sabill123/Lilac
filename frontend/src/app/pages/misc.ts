@@ -102,6 +102,25 @@ export async function renderMy(root: HTMLElement, alive: () => boolean) {
 }
 
 /* 계정 설정: 이름 · 비밀번호 변경 · 탈퇴 */
+/** Authentication endpoints return stable error codes but their messages are Korean. */
+export function accountError(ex: unknown, form: string) {
+  const ja = getLocale() === 'ja';
+  const code = (ex as {code?:string} | null)?.code;
+  switch (code) {
+    case 'CONFLICT': return ja ? '登録済みのメールアドレスです。ログインしてください。' : '이미 가입된 이메일입니다. 로그인해 주세요.';
+    case 'UNAUTHENTICATED':
+      if (form === 'login') return ja ? 'メールアドレスまたはパスワードが正しくありません。' : '이메일 또는 비밀번호가 올바르지 않습니다.';
+      return ja ? 'もう一度ログインしてください。' : '다시 로그인해 주세요.';
+    case 'WRONG_PASSWORD': return ja ? '現在のパスワードが正しくありません。' : '현재 비밀번호가 올바르지 않습니다.';
+    case 'WEAK_PASSWORD': return ja ? 'パスワードは8文字以上で入力してください。' : '비밀번호는 8자 이상 입력해 주세요.';
+    case 'INVALID_INPUT': return ja ? '入力内容と文字数をご確認ください。' : '입력 내용과 글자 수를 확인해 주세요.';
+    case 'RATE_LIMITED': return ja ? '試行回数が多すぎます。しばらくしてからもう一度お試しください。' : '시도 횟수가 많습니다. 잠시 후 다시 시도해 주세요.';
+    case 'READ_ONLY_PREVIEW': return ja ? '閲覧専用のため、アカウントを変更できません。' : '읽기 전용 미리보기에서는 계정을 변경할 수 없습니다.';
+    case 'PASSWORD_MISMATCH': return ja ? '新しいパスワードが一致しません。' : '새 비밀번호가 서로 다릅니다.';
+    default: return ja ? '処理できませんでした。接続を確認し、もう一度お試しください。' : '처리하지 못했습니다. 연결 상태를 확인하고 다시 시도해 주세요.';
+  }
+}
+
 function accountHtml() {
   const ja = getLocale() === 'ja';
   return `<section class="sec acct" id="myAccount"><div class="sec-head"><h2>${ja ? 'アカウント設定' : '계정 설정'}</h2></div>
@@ -132,7 +151,7 @@ function bindAccount(root: HTMLElement) {
       err.textContent = '';
       btn.disabled = true;
       form.setAttribute('aria-busy', 'true');
-      try { await fn(new FormData(form), form); } catch (ex) { err.textContent = (ex as Error).message || t('err.generic'); (err as HTMLElement).focus(); } finally { btn.disabled = false; form.removeAttribute('aria-busy'); }
+      try { await fn(new FormData(form), form); } catch (ex) { err.textContent = accountError(ex,id); (err as HTMLElement).focus(); } finally { btn.disabled = false; form.removeAttribute('aria-busy'); }
     });
   };
   run('#acName', async (f) => {
@@ -142,7 +161,7 @@ function bindAccount(root: HTMLElement) {
     toast(ja ? '保存しました' : '저장했습니다');
   });
   run('#acPw', async (f, form) => {
-    if (f.get('next') !== f.get('next2')) throw new Error(ja ? '新しいパスワードが一致しません' : '새 비밀번호가 서로 다릅니다');
+    if (f.get('next') !== f.get('next2')) throw Object.assign(new Error(), { code: 'PASSWORD_MISMATCH' });
     await api('/api/me/password', { method: 'POST', body: JSON.stringify({ current: f.get('current'), next: f.get('next') }) });
     form.reset();
     toast(ja ? 'パスワードを変更しました' : '비밀번호를 바꿨습니다');
@@ -188,7 +207,7 @@ export function renderAuth(root: HTMLElement, mode: 'login' | 'signup') {
       toast(state.me ? `${state.me.name}` : '');
       location.hash = `#${next.startsWith('/') ? next : '/' + next}`;
     } catch (ex) {
-      err.textContent = (ex as Error).message || t('auth.fail');
+      err.textContent = accountError(ex,mode);
       (err as HTMLElement).focus();
     } finally {
       btn.disabled = false;

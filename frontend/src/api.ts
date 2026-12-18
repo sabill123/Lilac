@@ -107,7 +107,9 @@ export const api = async (path: string, init?: RequestInit) => {
   const r = await fetch(path, { ...init, headers, ...(publicPreview ? { credentials: 'same-origin' as RequestCredentials } : {}) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
-    if (r.status === 401 && !publicPreview) {
+    // A rejected login concerns the submitted password, not an existing session.
+    // Late failures from a previous account must not clear a newer login either.
+    if (r.status === 401 && !publicPreview && path.split('?')[0] !== '/api/auth/login' && token === getToken()) {
       // 토큰이 죽었으면 들고 있어봐야 계속 401 이 난다. 지운다.
       setToken(null);
       /* 인증 필요를 한 곳에서 알린다.
