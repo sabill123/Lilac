@@ -1,3 +1,4 @@
+import {related} from '../pilot/common';
 import { safeExternal } from './_safety';
 import { api } from '../../api';
 import { state, buyerCurrency } from '../state';
@@ -102,7 +103,7 @@ export async function renderArtist(root: HTMLElement, alive: () => boolean, key:
   const photo = safeImage(p.photo?.picture) || safeImage(p.artwork) || '';
   const altNames = [...new Set(p.names.filter((n) => n !== p.name && n !== name))].slice(0, 3);
   const community = p.id ? '#/community/' + encodeURIComponent(p.id) : '#/community';
-  const joinHelp = p.id ? '#/assist?kind=fanclub&artistId=' + encodeURIComponent(p.id) : '#/fanclub';
+  const joinHelp = p.id ? '#/fanclub/' + encodeURIComponent(p.id) : '#/fanclub';
   const shows = p.concerts || [];
   shows.forEach((c) => concertRegistry.set(c.id, c));
   const fc = p.fanclub && p.fanclub.found !== false ? p.fanclub : null;
@@ -126,7 +127,7 @@ export async function renderArtist(root: HTMLElement, alive: () => boolean, key:
     + (verified && (p.photo as { sourceUrl?: string } | null)?.sourceUrl ? '<a class="ah-credit" href="' + esc(safeExternal((p.photo as { sourceUrl?: string }).sourceUrl || '')) + '" target="_blank" rel="noopener noreferrer">' + AL('사진: 공식 프로필', '写真：公式プロフィール') + '</a>' : '')
     + '</section>'
     + '<nav class="ah-nav" aria-label="' + esc(AL('아티스트 페이지 메뉴', 'アーティストページのメニュー')) + '"><div class="ah-nav-in">' + sections.map(([k, l], i) => '<button type="button" data-ah-jump="' + k + '"' + (i === 0 ? ' aria-current="true"' : '') + '>' + esc(l) + '</button>').join('') + '</div></nav>'
-    + '<div class="ah-body">'
+    + '<div class="ah-body">' + related(p.id)
     + (p.id ? '<section class="sec ah-sec" id="ah-community"><div class="sec-head"><h2>' + AL('최근 글', '新着投稿') + '</h2><a class="more" href="' + community + '">' + ct('art.galleryGo') + icon('i-chev-r', 'ic xs') + '</a></div><div class="ar-gal">' + skeletonRows(4, 'sk-line') + '</div></section>' : '')
     + '<section class="sec ah-sec" id="ah-fanclub">' + (fanclubSection(p.fanclub, { id: p.id, name: p.name, photo }, fx) || '<div class="sec-head"><h2>' + AL('공식 팬클럽', '公式ファンクラブ') + '</h2></div>' + emptyState(AL('확인된 팬클럽 정보가 없습니다.', '確認済みのファンクラブ情報はありません。'))) + '</section>'
     + '<div class="ah-howto">' + howtoBox({ id: p.id, name: p.name, origin: p.origin }, fc?.name || null) + '</div>'

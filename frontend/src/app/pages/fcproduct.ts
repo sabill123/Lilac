@@ -1,3 +1,6 @@
+import {ticketNow} from '../ui';
+import {related} from '../pilot/common';
+import {renewal} from '../pilot/agenda';
 import { assistanceHtml, mountAssistance } from '../assistance';
 import type { AssistanceContext } from '../assistance';
 import { fanclubCacheNotice } from './fanclub';
@@ -31,7 +34,7 @@ const KO = {
   crumbs: '팬클럽', official: '공식 팬클럽', residence: '거주지', course: '코스', ovs: '해외 (한국 등)', jp: '일본',
   annual: '연회비', annualShip: '연회비 · 특전 우편 발송', annualNoShip: '연회비 · 특전 발송 없음', monthly: '월회비', free: '무료 회원',
   perYear: '/ 1년', perMonth: '/ 1개월', seePage: '가입 페이지 기준', period: '회원 기간', pay: '결제', renew: '자동 갱신', renewYes: '신용카드 결제는 자동 갱신',
-  lang: '가입 화면', langKo: '한국어 지원(자동 번역)', langJa: '일본어', windows: '선행 접수', windowsN: '지금 {n}건 접수 중', windowsNone: '지금 열린 접수 없음',
+  lang: '가입 화면', langKo: '한국어 지원(자동 번역)', langJa: '일본어', windows: '선행 접수', windowsN: '마감 전 {n}건', windowsNone: '자동 확인 불가 · 공지 참조',
   join: '공식 사이트에서 가입하기', joinOvs: '해외 거주자로 가입하기', note: '결제와 가입은 팬클럽 공식 사이트에서 진행됩니다. Lilac은 가입을 대신하지 않습니다.',
   tabHow: '가입 방법', tabFee: '요금·결제', tabNote: '유의사항', tabWin: '선행 접수', tabQna: '문의', tabCheck: '가입 조건', tabPrep: '준비물',
   checkH: '한국에서 가입할 수 있나요', prepH: '가입 준비물', platH: '{p} 공통 규칙', globalBtn: '해외 팬용 사이트',
@@ -53,7 +56,7 @@ const JA: typeof KO = {
   crumbs: 'ファンクラブ', official: '公式ファンクラブ', residence: 'お住まい', course: 'コース', ovs: '日本以外', jp: '日本',
   annual: '年会費', annualShip: '年会費・特典発送あり', annualNoShip: '年会費・特典発送なし', monthly: '月会費', free: '無料会員',
   perYear: '/ 1年', perMonth: '/ 1か月', seePage: '入会ページ参照', period: '会員期間', pay: '支払い', renew: '自動継続', renewYes: 'クレジットカードは自動継続',
-  lang: '入会ページ', langKo: '韓国語あり', langJa: '日本語', windows: '先行受付', windowsN: '受付中 {n}件', windowsNone: '受付中なし',
+  lang: '入会ページ', langKo: '韓国語あり', langJa: '日本語', windows: '先行受付', windowsN: '締切前 {n}件', windowsNone: '自動確認不可・公式参照',
   join: '公式サイトで入会', joinOvs: '海外在住で入会', note: '支払いと入会は公式サイトで行います。Lilacは入会を代行しません。',
   tabHow: '入会方法', tabFee: '会費・支払い', tabNote: '注意事項', tabWin: '先行受付', tabQna: '質問', tabCheck: '入会の条件',  tabPrep: '準備',
   checkH: '入会の条件', prepH: '入会前の準備', platH: '{p} 共通ルール', globalBtn: '海外ファン向けサイト',
@@ -97,13 +100,13 @@ export async function renderFanclubProduct(root: HTMLElement, alive: () => boole
   ]);
   if (!alive()) return;
   if (!p?.name) {
-    root.innerHTML = errorState(t('err.generic'));
+    root.innerHTML = related(artistId)+errorState(t('err.generic'));
     root.querySelector('[data-retry]')?.addEventListener('click', () => renderFanclubProduct(root, alive, artistId));
     return;
   }
   const fc = p.fanclub;
   if (!p || !fc || fc.found === false || !(fc.entry || fc.home)) {
-    root.innerHTML = `<div class="page fcpd detail-fanclub"><div class="feed-empty"><p>${esc(L.notFound)}</p>${fanclubCacheNotice(fc?.cache)}<a class="btn btn-line" href="#/fanclub">${esc(L.crumbs)}</a></div></div>`;
+    root.innerHTML = `<div class="page fcpd detail-fanclub"><div class="feed-empty"><p>${esc(L.notFound)}</p>${related(artistId)}${fanclubCacheNotice(fc?.cache)}<a class="btn btn-line" href="#/fanclub">${esc(L.crumbs)}</a></div></div>`;
     return;
   }
   const f = (fc.facts || { fees: null, overseas: 'unknown', payments: [], languages: [] }) as Facts;
@@ -142,7 +145,8 @@ export async function renderFanclubProduct(root: HTMLElement, alive: () => boole
   let sel = 0;
   const amtText = (a: Amt | null, free = false) => (free ? L.free : a ? (a.cur === 'USD' ? `${a.v} USD` : money(a.v, 'JPY')) : L.seePage);
 
-  const windows = (fc.windows || []).filter((w) => !w.trade && (!w.closesAt || Date.parse(w.closesAt) > Date.now()));
+  const at=ticketNow();
+  const windows = (fc.windows || []).filter((w) => !w.trade && at!==null && w.closesAt && Date.parse(w.closesAt)>at && !fc.cache?.lastError && fc.cache?.state!=='stale');
   const tg: Target = { kind: 'fanclub', ref: artistId, snap: { title: club, artist: p.name, artistId, image: image || undefined, platform: PLATFORM_NAME[plat] } };
   const specs = () => {
     const pay = res ? (side === 'ovs' ? res.overseas : res.jp) : null;
@@ -158,7 +162,7 @@ export async function renderFanclubProduct(root: HTMLElement, alive: () => boole
     return rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
   };
   const flags = [
-    ovsState === 'yes' ? `<li class="ok">${esc(t('fc.overseas.yes2'))}</li>` : ovsState === 'no' ? `<li class="ng">${esc(t('fc.overseas.no2'))}</li>` : ovsState === 'limited' ? `<li>${esc(ja ? '海外は動作保証外' : '해외 이용 보증 안 함')}</li>` : plat === 'weverse' ? `<li>${esc(t('fc.overseas.wv'))}</li>` : `<li>${esc(t('fc.overseas.unknown2'))}</li>`,
+    fc.cache?.lastError||fc.cache?.state==='stale'?'<li>'+(ja?'条件の再確認が必要':'가입 조건 재확인 필요')+'</li>':ovsState === 'yes' ? `<li class="ok">${esc(t('fc.overseas.yes2'))}</li>` : ovsState === 'no' ? `<li class="ng">${esc(t('fc.overseas.no2'))}</li>` : ovsState === 'limited' ? `<li>${esc(ja ? '海外は動作保証外' : '해외 이용 보증 안 함')}</li>` : plat === 'weverse' ? `<li>${esc(t('fc.overseas.wv'))}</li>` : `<li>${esc(t('fc.overseas.unknown2'))}</li>`,
     PLATFORM_NAME[plat] ? `<li>${esc(PLATFORM_NAME[plat])}</li>` : '',
     saleOpen === false ? `<li class="ng">${esc(t('fc.saleClosed'))}</li>` : '',
     f.fees && (f.fees as { taxIncluded?: boolean | null }).taxIncluded === false ? `<li>${esc(t('fc.taxExcl'))}</li>` : '',
@@ -217,6 +221,7 @@ export async function renderFanclubProduct(root: HTMLElement, alive: () => boole
           <div class="pdp-opt"><p class="pdp-opt-h">${esc(L.course)}</p><div class="pdp-courses" id="pdpCourses" role="radiogroup" aria-label="${esc(L.course)}"></div></div>
         </div>
         <dl class="pdp-spec" id="pdpSpec">${specs()}</dl>
+        ${related(artistId)}<div class="pl-goals"><strong>${ja?'入会の目的':'가입 목적'}</strong><a data-detail-scroll href="#pdpWin">${ja?'先行':'선예매'}</a><a data-detail-scroll href="#pdpFee">${ja?'特典・料金':'특전·비용'}</a><a data-detail-scroll href="#pdpCheck">${ja?'入会条件':'가입 조건'}</a></div>
         <div class="pdp-cta"><a class="btn btn-solid lg" data-detail-scroll href="#pdpCheck">${ja?'入会条件を確認':'가입 조건'}</a><a class="btn btn-line" data-assist-scroll href="#pdpAssist">${ja?'入力サポートへ':'입력 도움으로 이동'}</a>
           ${likeBtn(tg, 'is-box')}
           ${shareBtn(null, `#/fanclub/${encodeURIComponent(artistId)}`, `${club} · ${p.name}`, 'is-box icon-only')}
@@ -246,7 +251,7 @@ export async function renderFanclubProduct(root: HTMLElement, alive: () => boole
       <div class="fcp-howto">${howtoBox({ id: artistId, name: p.name, origin: (p as { origin?: string }).origin }, club)}</div>
       <section id="pdpAssist" class="pdp-sec"><p class="detail-boundary">${ja?'入会資格は公式サイトでご確認ください。入力内容は公式サイトに送信されません。':'가입 자격은 공식 사이트에서 확인하세요. 입력한 내용은 공식 사이트에 전송되지 않습니다.'}</p>${assistanceHtml(assistanceContext)}</section>
       <p class="pdp-change">${esc(L.nCheck)}</p>
-      <section class="pdp-sec" id="pdpWin"><h2>${esc(L.tabWin)}</h2>${windows.length ? `<ul class="tlist">${windows.map((w) => fcWindowRow(w, { id: artistId, name: p.name })).join('')}</ul>` : `<p class="side-empty">${esc(t('fc.noWindows'))}</p>`}</section>
+      <section class="pdp-sec" id="pdpWin"><h2>${esc(L.tabWin)}</h2>${related(artistId)}${renewal(club,artistId)}${windows.length ? `<ul class="tlist">${windows.map((w) => fcWindowRow(w, { id: artistId, name: p.name })).join('')}</ul>` : `<p class="side-empty">${esc(t('fc.noWindows'))}</p>`}</section>
       <section class="pdp-sec" id="pdpQna"><h2>${esc(L.qnaH)}</h2><div id="pdpQnaList">${skeletonRows(2, 'sk-line')}</div>
         <p class="pdp-qna-act"><a class="btn btn-line" href="#/community/fanclub?q=${encodeURIComponent(club)}">${esc(L.qnaGo)}</a><a class="btn btn-solid" href="#/community/fanclub/write">${esc(L.qnaAsk)}</a></p></section>
     </div>
@@ -263,7 +268,7 @@ export async function renderFanclubProduct(root: HTMLElement, alive: () => boole
     root.querySelector('#pdpPrice')!.textContent = o ? (o.free ? L.free : amtText(o.amt)) : L.seePage;
     root.querySelector('#pdpPer')!.textContent = o?.amt && !o.free ? (o.per === 'y' ? L.perYear : L.perMonth) : '';
     const krw = o?.amt && o.amt.cur === 'JPY' && !o.free ? approx(o.amt.v, fx) : '';
-    root.querySelector('#pdpKrw')!.textContent = krw;
+    root.querySelector('#pdpKrw')!.textContent = krw && fx?.date ? krw+' · '+fx.date : krw;
     root.querySelector('#pdpSpec')!.innerHTML = specs();
     /* Weverse 는 멤버십 상품 화면으로 바로 */
     const base = plat === 'weverse' && /shop\.weverse\.io\/.*\/sales\//.test(f.url || '') ? f.url : fc.entry || fc.home;

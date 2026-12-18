@@ -3,11 +3,11 @@ import { esc, icon, img, safeImage, safeHref } from '../ui';
 import { concertRegistry, whenOf, placeOf, providerName, artistName } from '../cards';
 import type { Concert, ArtistLite, Release } from '../cards';
 
-export interface CoverArtist extends ArtistLite { photoLarge?: string | null }
+export interface CoverArtist extends ArtistLite { planHref?:string; priority?:boolean; photoLarge?: string | null }
 export interface CoverRanking { current?:boolean; basis?:string; chartsRunStartedAt?:string|null }
 export interface CoverData { artistRanking?:CoverRanking; edition?:string; coverConcerts?:Concert[]; coverReleases?:Release[]; visiting:Concert[]; abroad:Concert[]; artists:CoverArtist[]; coverArtists?:CoverArtist[]; releases?:Release[]; portraitsPending?:boolean }
 export interface CoverMedia { image:string; kind:'album'|'concert'; title:string; sourceUrl:string }
-export interface CoverSlide { key:string; name:string; artistId:string; image:string; photo:true; concert:Concert|null; secondary:CoverMedia; portraitSource:string; portraitCheckedAt:string; release:Release|null }
+export interface CoverSlide { planHref?:string; key:string; name:string; artistId:string; image:string; photo:true; concert:Concert|null; secondary:CoverMedia; portraitSource:string; portraitCheckedAt:string; release:Release|null }
 export const COVER_FRAME_MS=6000;
 const L = (ko:string,ja:string) => getLocale()==='ja'?ja:ko;
 function ownedCandidates(d:CoverData) {
@@ -37,12 +37,12 @@ export function coverCandidateIds(d:CoverData):string[] { return ownedCandidates
 /** Each exposed artist has a current official portrait AND their own album/event visual. */
 export function coverSlides(d:CoverData):CoverSlide[] {
   const usedImages=new Set<string>();
-  return ownedCandidates(d).flatMap(({artist:a,concert,release,secondary})=>{
+  return ownedCandidates(d).sort((a,b)=>Number(!!b.artist.priority)-Number(!!a.artist.priority)).flatMap(({artist:a,concert,release,secondary})=>{
     const p=a.portrait, age=Date.now()-Date.parse(p?.checkedAt||'');
     const image=safeImage(p?.imageUrl), source=safeHref(p?.sourceUrl,false);
     if(!p||p.status!=='verified'||p.method!=='official-profile'||p.artistId!==a.id||!image||!source||!Number.isFinite(age)||age< -60000||age>=86400000||!secondary||secondary.image===image||usedImages.has(image)||usedImages.has(secondary.image))return [];
     usedImages.add(image);usedImages.add(secondary.image);
-    return [{key:'artist:'+a.id,name:artistName(a),artistId:a.id,image,photo:true as const,concert,secondary,release,portraitSource:source,portraitCheckedAt:p.checkedAt}];
+    return [{planHref:a.planHref,key:'artist:'+a.id,name:artistName(a),artistId:a.id,image,photo:true as const,concert,secondary,release,portraitSource:source,portraitCheckedAt:p.checkedAt}];
   }).slice(0,8);
 }
 export function coverVisual(s: CoverSlide, phase:0|1=0): string {
@@ -55,7 +55,7 @@ export function coverVisual(s: CoverSlide, phase:0|1=0): string {
     <div class="cover-shade" aria-hidden="true"></div><div class="cover-copy">
       ${c?`<div class="cover-context"><span>${esc(c.country==='JP'?L('일본 현지','日本公演'):L('한국 공연','韓国公演'))}${status?' · '+esc(status):''}</span></div>`:''}
       <h2 class="cover-name" data-public-name>${esc(s.name)}</h2>${tour?`<p class="cover-tour" data-content-original-work translate="no">${esc(tour)}</p>`:''}
-      <a class="cover-community" href="#/community/${encodeURIComponent(s.artistId)}">${L('커뮤니티','コミュニティ')}${icon('i-go')}</a>
+      <a class="cover-community" href="${s.planHref?esc(s.planHref):c?'#/concert/'+encodeURIComponent(c.id):'#/fanclub/'+encodeURIComponent(s.artistId)}">${s.planHref?L('응모 조건 확인','申込条件を確認'):c?L('공연 일정','公演日程'):L('가입 조건','入会条件')}${icon('i-go')}</a>
     </div><p class="cover-image-error" hidden>${L('이미지를 불러오지 못했습니다. 아래에서 아티스트 정보를 확인하세요.','画像を取得できませんでした。下からアーティスト情報を確認できます。')}</p>`;
 }
 export function coverBelt(s: CoverSlide, ranking?:CoverRanking): string {
@@ -63,7 +63,7 @@ export function coverBelt(s: CoverSlide, ranking?:CoverRanking): string {
   if(c) concertRegistry.set(c.id,c);
   const official=safeHref(c?.url,false), source=c?providerName(c):'';
   const artist=s.artistId?'#/artist/'+encodeURIComponent(s.artistId):'';
-  const membership=s.artistId?'#/assist?kind=fanclub&artistId='+encodeURIComponent(s.artistId):'#/fanclub';
+  const membership=s.artistId?'#/fanclub/'+encodeURIComponent(s.artistId):'#/fanclub';
   return `<div class="cover-event">${c?`<p class="cover-event-date">${esc(whenOf(c)||L('일정 확인 필요','日程は要確認'))}</p><p class="cover-event-place">${esc(placeOf(c)||L('장소 확인 필요','会場は要確認'))}</p>`:`<p class="cover-event-date" data-content-original-work translate="no">${esc(s.secondary.title)}</p>`}</div>
     <div class="cover-actions">${c?`<button class="cover-primary" type="button" data-open-concert="${esc(c.id)}">${L('공연 자세히','公演詳細')}${icon('i-chev-r')}</button>`:artist?`<a class="cover-primary" href="${artist}">${L('아티스트 보기','アーティストを見る')}${icon('i-chev-r')}</a>`:''}<a class="cover-member" href="${membership}">${L('팬클럽 가입 안내','入会案内')}${icon('i-chev-r','ic xs')}</a></div>
     <details class="cover-sources"><summary>${L('선정 기준·이미지 출처','選定基準・画像の出典')}</summary><p class="cover-ranking-note">${ranking?.current?L('최근 수집한 현지 차트의 순위와 여러 출처의 동시 노출을 종합한 탐색 순서이며 공식 인기 순위는 아닙니다. 상위 16팀 안에서 검증된 사진과 같은 아티스트의 앨범·공연 이미지가 있는 최대 8팀을 보여줍니다.','直近に取得した現地チャートの順位と複数ソースへの登場を合わせた案内順で、公式人気ランキングではありません。上位16組から、検証済みプロフィールと本人のアルバム・公演画像が揃う最大8組を表示します。'):L('현재 차트의 신선도를 확인하지 못해 저장된 차트 노출 기준으로 보여줍니다. 현재 인기 순위로 단정하지 않습니다.','現在のチャートの鮮度を確認できないため、保存済みのチャート登場順で表示しています。現在の人気順位とは断定しません。')}</p><p class="cover-provenance"><a href="${esc(s.portraitSource)}" target="_blank" rel="noopener noreferrer">${L('프로필 원문','プロフィール原文')}${icon('i-ext','ic xs')}</a>${s.secondary.sourceUrl?`<a href="${esc(s.secondary.sourceUrl)}" target="_blank" rel="noopener noreferrer">${L(s.secondary.kind==='album'?'앨범 원문':'공연 이미지 원문',s.secondary.kind==='album'?'アルバム原文':'公演画像の原文')}${icon('i-ext','ic xs')}</a>`:''}${official?`<a href="${esc(official)}" target="_blank" rel="noopener noreferrer">${esc(source)}${icon('i-ext','ic xs')}</a>`:L('가입·결제는 해당 공식 사이트에서 진행합니다.','入会・決済は各公式サイトで行います。')}${artist&&c?`<a href="${artist}">${L('아티스트 홈','アーティスト')}</a>`:''}</p></details>`;

@@ -1,0 +1,33 @@
+[
+  {
+    "slug":"vaundy-tokyo", "artist":"vaundy", "name":"Vaundy", "aliases":["바운디","バウンディ","VAWS"], "edition":"kr",
+    "title":"Vaundy JAPAN ARENA TOUR 2027-2028", "place":"国立代々木競技場 第一体育館", "city":["도쿄","東京"],
+    "shows":["2028-02-11T18:00:00+09:00","2028-02-12T16:00:00+09:00"],
+    "price":["지정석·스테이지 사이드백 ¥9,900 (세금 포함)","指定席・ステージサイドバック席 ¥9,900（税込）"],
+    "fees":["일본 외 거주자 · VAWS 월 US$5 / premium 연 US$80, 특전 배송 포함 US$95 (모두 세금 별도).","日本国外在住 · VAWS 月 US$5 / premium 年 US$80、特典発送あり US$95（すべて税別）。"],
+    "notes":[["한 번에 하루만 신청하세요. 같은 날 여러 번 신청하면 마지막 신청만 유효합니다.","1回につき1公演。同じ公演への複数申込は最後の申込のみ有効です。"],["First Name은 이름, Last Name은 성입니다. 회원 등록 영문명·이메일과 일치시켜 주세요.","First Nameは名、Last Nameは姓です。登録済みの半角英字氏名・メールアドレスと一致させてください。"],["티켓 수령 번호는 등록한 휴대전화 번호와 같아야 합니다. 국가번호 없이 첫 0부터 입력하세요(한국 번호 예: 010…).","受取番号は登録済みの携帯番号と同じものを、国番号を付けず先頭から半角数字で入力してください。"],["Vaundy OFFICIAL APP으로 발권합니다. 공연일까지 같은 번호와 SMS 가능한 스마트폰을 유지하세요.","Vaundy OFFICIAL APPで発券。公演日まで同じ番号とSMS契約のあるスマートフォンを維持してください。"]],
+    "proof":["tokyo","tour","input","fees"],"join":"https://member.vaundy.jp/feature/entry", "deliveryDays":7,
+    "rounds":[
+      {"key":"premium","name":"VAWS premium（海外在住）","open":"2026-12-14T18:00:00+09:00","end":"2026-12-20T23:59:00+09:00","result":"2026-12-25T18:00:00+09:00","annual":true,"max":4,"minAge":6,"companion":false,"jpPhone":false,"card":true,"foreign":true,"app":true,"apply":"https://member.vaundy.jp/feature/8ac6a75731b8e7035bac4c0bb4ada719?_normalbrowse_=1"},
+      {"key":"vaws","name":"VAWS（海外在住）","open":"2026-12-21T12:00:00+09:00","end":"2026-12-27T23:59:00+09:00","result":"2027-01-09T18:00:00+09:00","annual":false,"max":4,"minAge":6,"companion":false,"jpPhone":false,"card":true,"foreign":true,"app":true,"apply":"https://member.vaundy.jp/feature/ARENATOUR_2728"}
+    ]
+  },
+  {
+    "slug":"ringojam-shadows", "artist":"mrs-green-apple", "name":"Mrs. GREEN APPLE", "aliases":["미세스 그린 애플","미세스그린애플","ミセス","링고잼","MGA"],"edition":"kr",
+    "title":"Ringo Jam Tour “SHADOWS”", "place":"東京・佐賀・福井・長野", "city":["도쿄 외 3곳","東京ほか3地域"], "shows":[],
+    "price":["좌석·회차별 요금은 공연 원문에서 확인하세요.","席種と公演ごとの価格は公式案内をご覧ください。"],
+    "fees":["일본 외 거주자 연회비: 특전 미배송 ¥6,050 / 배송 ¥7,150. 등록 가능 국가와 카드 자동 갱신을 확인하세요.","日本国外の年会費：特典発送なし ¥6,050 / あり ¥7,150。登録可能な国とカード自動継続を確認してください。"],
+    "notes":[["이 전 회원 선행에는 신청자와 동행인 모두 연간 또는 월간 회원이어야 했습니다. 다른 접수 조건과 구분하세요.","この全会員先行は申込者・同行者ともに年会費または月会費コースの会員が対象でした。他の受付とは異なります。"],["모두 사전 얼굴 사진 등록이 필요했습니다. 해외 회원 동행인의 일본 단말기 미보유 등 예외는 신분증을 지참해 전원이 당일 창구에 방문하는 조건입니다.","全員の事前顔写真登録が必要でした。海外会員の同行者が日本の端末を持たない場合などは全員が身分証持参で当日窓口へ。"]],
+    "proof":["shadow","mgtour","mga"],"join":"https://mrsgreenapple.com/feature/entry", "deliveryDays":0,
+    "rounds":[{"key":"all","name":"Ringo Jam 全会員先行","open":"2026-09-24T12:00:00+09:00","end":"2026-09-30T05:00:00+09:00","result":"2026-10-10T14:00:00+09:00","payEnd":"2026-10-12T23:59:00+09:00","annual":false,"max":2,"companion":true,"archive":true,"apply":"https://mrsgreenapple.com/feature/ringojamtour_shadows"}]
+  },
+  {
+    "slug":"taeyeon-fly-seoul", "artist":"태연", "name":"TAEYEON", "aliases":["テヨン","태연","소녀시대"],"edition":"jp",
+    "title":"TAEYEON CONCERT - F.L.Y. in Seoul", "place":"KSPO DOME", "city":["서울","ソウル"], "shows":["2027-01-15T19:00:00+09:00","2027-01-16T17:00:00+09:00","2027-01-17T17:00:00+09:00"],
+    "price":["일반석 165,000원 (세금 포함)","一般席 165,000ウォン（税込）"],
+    "fees":["글로벌 선예매는 TAEYEON 또는 S♡NE 멤버십(GL) 인증 대상이었습니다.","グローバル先行はTAEYEONまたはS♡NEメンバーシップ（GL）の認証が必要でした。"],
+    "notes":[["글로벌 멜론티켓은 여권 인증 계정이 필요합니다. 국내 선예매와 글로벌 선예매의 일정은 다릅니다.","グローバルMelon Ticketではパスポート認証済みのアカウントが必要です。韓国国内受付と日程が異なります。"],["일반 예매는 12월 3일 20시부터 잔여석에 한해 선예매 포함 회차별 총 2매까지. 현재 잔여석은 판매처에서 확인하세요.","一般販売は12月3日20時から残席のみ。先行分を含め各公演計2枚まで。現在の残席は販売元で確認してください。"]],
+    "proof":["melon"],"join":"https://weverse.io/taeyeon/notice/41091", "deliveryDays":0,
+    "rounds":[{"key":"global","name":"Melon Ticket Global · FC","open":"2026-12-02T20:00:00+09:00","end":"2026-12-02T23:59:59+09:00","max":1,"archive":true,"apply":"https://tkglobal.melon.com/"}]
+  }
+]

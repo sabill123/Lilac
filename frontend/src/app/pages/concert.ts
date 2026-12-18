@@ -1,3 +1,5 @@
+import {related} from '../pilot/common';
+import {addButton} from '../pilot/agenda';
 /* 공연 상세 — 티켓링크 상품 페이지(ticketlink.co.kr/product/…) 구성을 그대로:
  *   왼쪽 405x540 포스터 | 오른쪽 배지 · 제목(26/34)+공유 · 정보 목록(2열: 장소·관람시간·기간·관람연령 / 가격)
  *   → 예매 상자(예매 일정 | 공연 회차) + 버튼(GLOBAL BOOKING 고스트 · 예매 주 버튼)
@@ -122,8 +124,14 @@ function paint(root: HTMLElement, alive: () => boolean, c: Fest, r: DetailRespon
   const srcMeta = d ? `${esc(t('d.src', { p: providerLabel(c.provider) }))}${d.fetchedAt ? ` · ${esc(t('updated', { t: ago(d.fetchedAt) }))}` : ''} · <a href="${esc(safeHref(d.url, false))}" target="_blank" rel="noopener" style="text-decoration:underline">${esc(t('d.original'))}</a>` : loaded ? '' : esc(t('d.loading'));
 
   // Use only observed facts; absence is never eligibility confirmation.
-  const requirements = [b?.jpPhone ? (ja() ? '日本の携帯電話番号が必要' : '일본 휴대폰 번호 필요') : '', b?.identityBooking ? (ja() ? '本人認証あり' : '본인 인증 예매') : '', c.condition || ''].filter(Boolean);
-  const bookingMethod = d?.sales?.length ? [...new Set(d.sales.map(s => s.type === 'lottery' ? t('d.lottery') : t('d.first')))].join(' · ') : c.provider === 'fanclub' ? (ja() ? 'ファンクラブ受付' : '팬클럽 접수') : (ja() ? '受付方式は原文で確認' : '접수 방식은 원문 확인');
+  const requirements = [b?.jpPhone ? (ja() ? '日本の携帯電話番号が必要' : '일본 휴대폰 번호 필요') : '', b?.identityBooking ? (ja() ? '本人認証あり' : '본인 인증 예매') : '', c.condition || '',
+    c.noJpPhone ? t('fc.tag.noPhone') : '',c.fcOnly?t('fc.tag.only'):'',
+    c.companionMember?(ja()?'同行者も会員限定':'동행인 회원 필요'):'',
+    b?.faceId||c.faceId?t('fc.need.face'):'', b?.idCheck?(ja()?'身分証の確認':'신분증 확인'):'',
+    b?.perPerson?t('d.s.per',{n:b.perPerson}):'',
+    c.provider==='pia'?t('d.s.piaJoin'):'',
+    b?.payments?.join(' · ')||'',b?.delivery?.join(' · ')||''].filter(Boolean);
+  const bookingMethod = d?.sales?.length ? [...new Set(d.sales.map(s => s.type === 'lottery' ? t('d.lottery') : t('d.first')))].join(' · ') : sched.some(s=>s.label) ? [...new Set(sched.map(s=>s.label).filter(Boolean))].join(' · ') : c.provider === 'fanclub' ? (ja() ? 'ファンクラブ受付' : '팬클럽 접수') : (ja() ? '受付方式は原文で確認' : '접수 방식은 원문 확인');
   const decisionFacts = [[ja() ? 'いつ' : '언제', period || (ja() ? '日程は原文確認' : '일정은 원문 확인')], [ja() ? 'どこで' : '어디서', venue || (ja() ? '会場は原文確認' : '장소는 원문 확인')], [ja() ? '申込方法' : '접수 방식', bookingMethod], [ja() ? '申込前の確認' : '신청 전 확인', requirements.join(' · ') || (ja() ? '本人確認・受取・申込資格は原文で確認' : '본인 확인·수령·신청 자격은 원문 확인')]];
 
   /* 탭 내용 */
@@ -179,6 +187,8 @@ function paint(root: HTMLElement, alive: () => boolean, c: Fest, r: DetailRespon
             <div class="tl-pd-share">${shareBtn(tg, '#/e/{key}', c.title, 'icon-only')}</div>
           </div>
           <section class="detail-decision"><h2>${ja() ? '申込前に確認' : '예매 전 확인'}</h2><dl>${decisionFacts.map(([label,value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl><p>${ja() ? '空席・現在の受付状況・最終料金は外部サイトで確認してください。' : '잔여석·현재 접수 상태·최종 결제액은 외부 사이트에서 확인하세요.'}</p><button type="button" class="detail-local-action" data-go="${panels.some(p => p.key === 'guide') ? 'guide' : 'info'}">${ja() ? 'Lilacの購入案内を確認' : 'Lilac 예매 안내 확인'}</button></section>
+          <p class="pl-caution">${ja()?'上記は確認できた項目のみ。海外居住・同行者・発券の未記載条件は原文をご確認ください。':'확인된 항목만 표시합니다. 해외 거주·동행인·발권 조건이 빠져 있다면 원문에서 확인하세요.'}</p>
+          ${related(c.artistId)}${!c.unconfirmed&&c.startDate?addButton(c.title,'show',c.startDate,'#/concert/'+encodeURIComponent(c.id)):''}${c.unconfirmed?'':sched.slice(0,5).map(s=>addButton(c.title+' · '+s.label,'start',s.at,'#/concert/'+encodeURIComponent(c.id))+addButton(c.title+' · '+s.label,'end',s.end,'#/concert/'+encodeURIComponent(c.id))).join('')}
           <h2 class="blind">${ja() ? '商品の代表情報' : '상품 대표 정보'}</h2>
           <ul class="tl-pd-list col2">${list1.join('')}</ul>
           ${list2.length ? `<ul class="tl-pd-list col2">${list2.join('')}</ul>` : ''}

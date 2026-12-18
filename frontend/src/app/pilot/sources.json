@@ -1,0 +1,42 @@
+{
+  "tokyo": {
+    "url": "https://member.vaundy.jp/news/detail/11353",
+    "hash": "0fb1ee09d015a5a5f8988812239f2d5fbbce39c47df748eb692a044157992d74",
+    "checked": "2026-12-18T13:20:08.378Z"
+  },
+  "input": {
+    "url": "https://member.vaundy.jp/news/detail/11354",
+    "hash": "96402259102d91341c6fa12adc184c0c10273c4268f5036068292f4158078294",
+    "checked": "2026-12-18T13:20:08.247Z"
+  },
+  "tour": {
+    "url": "https://member.vaundy.jp/feature/ARENATOUR_2728",
+    "hash": "dbd28d3399907ebd488fbcc9e6da09a6246c8a148ddd3ad0173cb9a813666291",
+    "checked": "2026-12-18T13:22:16.017Z"
+  },
+  "fees": {
+    "url": "https://member.vaundy.jp/faq/detail/229",
+    "hash": "cbce9852015a99cd20d78da785e1bf4b78b6abf6cc8ac3f0d0369648ae671179",
+    "checked": "2026-12-18T13:20:08.379Z"
+  },
+  "mga": {
+    "url": "https://mrsgreenapple.com/feature/entry",
+    "hash": "e295dd21e7dcebe8f768aefb7f77a79d869f17247f14d09d4a4870b8bd94ec12",
+    "checked": "2026-12-18T13:20:08.263Z"
+  },
+  "shadow": {
+    "url": "https://mrsgreenapple.com/feature/2_6f4f6f420063c8180aec3dfc7350ed39?_normalbrowse_=1",
+    "hash": "60ea1f4555b7011ddda3d63b45b220916eae52ef0d85f1f52dd8e6abd6ac5298",
+    "checked": "2026-12-18T13:20:08.492Z"
+  },
+  "mgtour": {
+    "url": "https://mrsgreenapple.com/feature/ringojamtour_shadows",
+    "hash": "ee42f7ccc0563773d98e927086cc493618c75c3adc79b5345351bc814960db92",
+    "checked": "2026-12-18T13:22:16.983Z"
+  },
+  "melon": {
+    "url": "https://ticket.melon.com/csoon/detail.htm?csoonId=13319",
+    "hash": "ab4bcd0d252faaaa8cc25efb8065c5ddd0ec5a9cdfe647260e42a283f1e46878",
+    "checked": "2026-12-18T13:24:00.565Z"
+  }
+}

@@ -22,7 +22,7 @@ export interface Concert {
   windows?: { label: string | null; opensAt: string | null; closesAt: string | null; date: string | null; venue: string | null; url: string }[]; windowCount?: number;
   alsoAt?: { provider: string; providerLabel?: string; url: string; status?: string | null }[];
   fanclub?: { name: string | null; entry: string | null; home: string | null; platform: string | null; overseas: string; fees: { annual: number | null; monthly: number | null } | null } | null;
-  fcOnly?: boolean; fcFirst?: boolean; overseasOk?: boolean; noJpPhone?: boolean; condition?: string | null; lottery?: boolean; trade?: boolean;
+  companionMember?:boolean; faceId?:boolean; fcOnly?: boolean; fcFirst?: boolean; overseasOk?: boolean; noJpPhone?: boolean; condition?: string | null; lottery?: boolean; trade?: boolean;
 }
 export interface News { id: string; title: string; source: string | null; url: string; publishedAt: string | null; topics: string[]; artistIds: string[]; edition?: string; related?: { title: string; source: string | null; url: string; publishedAt: string | null }[] }
 export interface Offer {

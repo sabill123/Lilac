@@ -1,3 +1,4 @@
+import {directory} from '../pilot/common';
 /* 공연·티켓 — 티켓링크 장르 페이지(ticketlink.co.kr/performance/14) 구성을 그대로:
  *   페이지 제목 + 하위 분류 탭(linebox) → 히어로 배너(페이드 + 썸네일) → 랭킹(회색 띠, 캡슐·점 탭, 큰 순위 숫자)
  *   → 추천(4열) → 지역(회색 띠, 지역 캡슐 탭, 4열 격자).
@@ -63,7 +64,7 @@ export async function renderConcerts(root: HTMLElement, alive: () => boolean, su
   alive = () => routeAlive() && requests.get(root) === version;
   const tab: Tab = sub === 'tickets' || sub === 'abroad' || sub === 'festivals' || sub === 'visiting' ? sub : 'tickets';
   root.innerHTML = `<div class="tl">${titleSection(tab)}
-    <div id="cBody">${tab === 'tickets' ? `<section class="tl-sec">${skelGrid(10, true)}</section>` : `<section class="tl-sec">${skelBanner()}</section><section class="tl-sec tl-rec-sec">${skelGrid(8)}</section>`}</div>
+    ${tab==='tickets'||tab==='abroad'?directory():''}<div id="cBody">${tab === 'tickets' ? `<section class="tl-sec">${skelGrid(10, true)}</section>` : `<section class="tl-sec">${skelBanner()}</section><section class="tl-sec tl-rec-sec">${skelGrid(8)}</section>`}</div>
     <section class="tl-sec"><p class="tl-note" id="cMethod"></p></section></div>`;
   bindTopButton(alive);
   const body = root.querySelector<HTMLElement>('#cBody')!;

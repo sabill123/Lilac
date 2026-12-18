@@ -43,6 +43,8 @@
     "test:news": "node tests/verify-news.mjs",
     "test:media": "node tests/verify-media-refresh.mjs",
     "test:community": "node tests/verify-community.mjs",
+    "test:pilot": "node tests/verify-pilot.mjs",
+    "test:pilot:browser": "node tests/verify-pilot-browser.mjs",
     "test:renewal": "node tests/verify-renewal.mjs",
     "test:realtime": "node tests/verify-realtime.mjs",
     "test:production": "node tests/verify-production-shell.mjs && node tests/verify-production-flows.mjs && node tests/verify-production-security.mjs && node tests/verify-production-live.mjs && node scripts/verify-production-build.mjs --target=node --release",

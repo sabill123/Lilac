@@ -338,7 +338,7 @@ await check('belt: profile/album provenance links; release-only artist gets no f
   same(ext.map(a => [a.getAttribute('href'), a.getAttribute('rel'), a.textContent]), [['https://official.example/a/1%22x/profile', 'noopener noreferrer', '프로필 원문'], ['https://music.example/album/r1', 'noopener noreferrer', '앨범 원문']]);
   assert.equal(b.querySelector('[data-open-concert]'), null); assert.equal(v.querySelector('.cover-context'), null, 'Release-only slide has no context line at all'); assert.equal(v.querySelector('.cover-tour'), null);
   assert.doesNotMatch(v.textContent + b.textContent, /예매|공연 자세히|한국 공연|일본 현지|Hall|NOL|2026/);
-  assert.equal(b.querySelector('.cover-primary').getAttribute('href'), '#/artist/a%2F1%22x'); assert.equal(b.querySelector('.cover-member').getAttribute('href'), '#/assist?kind=fanclub&artistId=a%2F1%22x');
+  assert.equal(b.querySelector('.cover-primary').getAttribute('href'), '#/artist/a%2F1%22x'); assert.equal(b.querySelector('.cover-member').getAttribute('href'), '#/fanclub/a%2F1%22x');
   assert.equal(loaded.cards.concertRegistry.size, before, 'No concert registered for a release-only slide');
   const c = concert('c1', { artistId: 'a1', venue: 'Hall B', city: 'Osaka', country: 'JP' }); const [g] = cover.coverSlides(data({ abroad: [c], artists: [artist('a1')] }));
   const gb = new El(); gb.innerHTML = cover.coverBelt(g); assert.equal(gb.querySelector('[data-open-concert]').getAttribute('data-open-concert'), 'c1'); assert.equal(loaded.cards.concertRegistry.get('c1'), c);

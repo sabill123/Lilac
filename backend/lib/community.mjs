@@ -288,18 +288,22 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
     if (!info) throw fail(404, 'NO_BOARD', '없는 갤러리입니다');
     const user = await currentUser(req);
     const n = Number(no);
-    let post = null;
+    let post = null, helpfulReviews = 0;
     const counted = countView(`${boardId}:${n}:${viewerOf(req, user)}`);
     {
       const b = await loadBoard(boardId);
       const p = b.posts.find((x) => x.no === n);
-      if (p && !p.del && !p.hidden) post = p;
+      if (p && !p.del && !p.hidden) {
+        post = p;
+        // Count public, well-received reviews only in this board. Never bridge anonymous posts.
+        if(!p.anon && p.uid) helpfulReviews=b.posts.filter(x=>x.uid===p.uid&&!x.anon&&!x.del&&!x.hidden&&x.head==='review'&&x.up>=BEST_MIN).length;
+      }
     }
     if (!post) throw fail(404, 'NO_POST', '삭제되었거나 없는 글입니다');
     if (counted) queueView(boardId, n);
     post = { ...post, views: (post.views || 0) + pendingOf(boardId, n) };
     const votes = (await readJson(voteKey(boardId), {}))?.[n] || {};
-    return { board: { ...info, bestMin: BEST_MIN }, post: publicPost(boardId, post, user?.id), myVote: user ? votes[user.id] || 0 : 0 };
+    return { board: { ...info, bestMin: BEST_MIN }, post: { ...publicPost(boardId, post, user?.id), ...(helpfulReviews ? {helpfulReviews} : {}) }, myVote: user ? votes[user.id] || 0 : 0 };
   }
 
   async function write(boardId, req) {

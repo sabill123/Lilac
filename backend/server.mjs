@@ -1699,6 +1699,9 @@ app.delete('/api/me', requireUser(async (req, res) => withLock('file:users', asy
    이 구간의 모든 파일은 db/user/{userId}/ 아래에 있다.
    예전처럼 db/user/likes.json 같은 전역 파일을 쓰면 계정이 서로의 데이터를 본다. */
 
+import { installAgenda } from './lib/agenda.mjs';
+installAgenda(app, {requireUser,readJson,writeJson,userPath});
+
 /* ---- 오시(팔로우) ---- */
 app.get('/api/oshi', requireUser(async (req, res) =>
   res.json(await readJson(userPath(req.user.id, 'oshi'), []))));
@@ -2862,15 +2865,9 @@ async function seedGroupBuys() {
 /* ================= 곡 카탈로그 · 공식 채널 · 팬덤 방식 ================= */
 
 /* 아티스트 전체 곡 (저장된 애플 카탈로그). 실시간 호출이 아니라 레이트리밋과 무관하다. */
-/* 카탈로그는 9MB 라 요청마다 파싱하면 무겁다. mtime 이 바뀔 때만 다시 읽는다. */
-let catalogMem = { mtime: 0, data: { artists: {} } };
-async function readCatalog() {
-  try {
-    const st = await stat(path.join(DB_DIR, 'catalog.json'));
-    if (st.mtimeMs !== catalogMem.mtime) catalogMem = { mtime: st.mtimeMs, data: await readJson('catalog', { artists: {} }) };
-  } catch { /* 없으면 빈 것 */ }
-  return catalogMem.data;
-}
+import { revisionReader, scheduled } from './lib/work-budget.mjs';
+const readCatalog = revisionReader(async () => (await stat(path.join(DB_DIR, 'catalog.json'))).mtimeMs,
+  () => readJson('catalog', null), { artists: {} });
 
 app.get('/api/artist/:id/tracks', async (req, res) => {
   const cat = await readCatalog();
@@ -2973,6 +2970,8 @@ app.post('/api/admin/shutdown', (req, res) => {
 /* 실시간 팬덤 정보 — 공연·티켓·뉴스·굿즈·아티스트 (backend/lib/live) */
 const live = createLiveService({ dbDir: DB_DIR, readJson, writeJson, readCatalog, rosterLock: () => acquireSyncLock(DB_DIR, 'artist-roster', { ttlMs: 30 * 60 * 1000 }), getCharts: loadCharts });
 live.register(app);
+import { installNotices } from './lib/notice-check.mjs';
+installNotices(app, scheduleBackground);
 const community = createCommunity({
   dbDir: DB_DIR, readJson, writeJson, withLock, currentUser,
   onActivity: (info) => live.notify('community', info),
@@ -2980,6 +2979,10 @@ const community = createCommunity({
   artistsFor: async (edition) => (await live.artists({ edition })).items,
 });
 community.register(app);
+// Defer a heavy collector rather than run it concurrently or forget a day-long interval.
+const batch = (name, run) => scheduled(name, run, true).then(result => {
+  if (!shuttingDown && result?.lastError === 'budget_deferred') scheduleBackground(() => batch(name, run), 120000);
+});
 const LIVE_WARM_MS = 45 * 60 * 1000;
 
 app.use('/api', (req, res) => {
@@ -3023,8 +3026,8 @@ const server = app.listen(PORT, () => { void runBackground(async () => {
 
   if (shuttingDown) return;
   /* 실시간 공연·티켓·뉴스 — 기동 직후 데우고 45분마다 다시 데운다(캐시 TTL보다 짧게) */
-  scheduleBackground(() => live.warm(), 1500);
-  scheduleBackground(() => live.warm(), LIVE_WARM_MS, true);
+  scheduleBackground(() => batch('warm', () => live.warm()), 1500);
+  scheduleBackground(() => batch('warm', () => live.warm()), LIVE_WARM_MS, true);
   /* 원천별 주기 동기화 + SSE 알림 (티켓 오픈·뉴스 5분, 공연 10~20분, 팬클럽 접수 30분, 페스티벌 1시간) */
   live.startRealtime();
 
@@ -3045,8 +3048,8 @@ const server = app.listen(PORT, () => { void runBackground(async () => {
 
   /* 릴리스 동기화 — 기동 직후 한 번, 이후 6시간마다.
      외부 API 를 44번 호출하므로 부팅을 막지 않도록 백그라운드로 돌린다. */
-  runBackground(async () => { await runReleaseSync('boot'); if (DEMO_BILLING && !shuttingDown) await seedGroupBuys(); });
-  scheduleBackground(() => runReleaseSync('interval'), SYNC_INTERVAL_MS, true);
+  scheduleBackground(() => batch('release', async () => { await runReleaseSync('boot'); if (DEMO_BILLING && !shuttingDown) await seedGroupBuys(); }), 20000);
+  scheduleBackground(() => batch('ReleaseSync', () => runReleaseSync('interval')), SYNC_INTERVAL_MS, true);
 
   /* 환율 — 묵었으면 기동 직후 한 번, 이후 6시간마다 */
   runBackground(() => refreshFx('boot'));
@@ -3054,13 +3057,13 @@ const server = app.listen(PORT, () => { void runBackground(async () => {
 
   /* 수집형 차트 — 묵었으면 기동 직후 한 번, 이후 3시간마다.
      끝나면 그 차트로 로스터를 갱신한다(차트가 후보를 만든다). */
-  runBackground(async () => { await runChartCollect('boot'); if (!shuttingDown) await runRosterCollect('boot'); });
-  scheduleBackground(() => runChartCollect('interval'), CHART_INTERVAL_MS, true);
-  scheduleBackground(() => runRosterCollect('interval'), ROSTER_INTERVAL_MS, true);
+  scheduleBackground(() => batch('charts', async () => { await runChartCollect('boot'); if (!shuttingDown) await runRosterCollect('boot'); }), 60000);
+  scheduleBackground(() => batch('ChartCollect', () => runChartCollect('interval')), CHART_INTERVAL_MS, true);
+  scheduleBackground(() => batch('RosterCollect', () => runRosterCollect('interval')), ROSTER_INTERVAL_MS, true);
 
   /* 곡 카탈로그 — 릴리스 동기화 뒤에 (아티스트 보강이 끝난 로스터 기준), 이후 24시간마다 */
-  scheduleBackground(() => runCatalogSync('boot'), 90_000);
-  scheduleBackground(() => runCatalogSync('interval'), CATALOG_INTERVAL_MS, true);
+  scheduleBackground(() => batch('CatalogSync', () => runCatalogSync('boot')), 90_000);
+  scheduleBackground(() => batch('CatalogSync', () => runCatalogSync('interval')), CATALOG_INTERVAL_MS, true);
   // 기동 시엔 만들어 둔 색인을 읽기만 한다 (재구축은 외부 API 호출이라 1~2분 걸린다)
   const n = await loadIndex();
   if (n) console.log(`[lilac] 검색 색인 ${n}건 로드`);

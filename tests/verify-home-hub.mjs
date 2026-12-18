@@ -54,11 +54,12 @@ const modules = {
     if (url.includes('fanclub-list')) { if (clubFailure) throw Error('offline'); return { items: clubs }; }
     return { items: [], best: [], recent: [] };
   } },
+  '../pilot/common':{directory:()=>'',findNotice:()=>undefined},'../pilot/rules':{phase:()=> 'unknown'},
   '../server-clock': { sharedServerClock:()=>({now:()=>null,state:()=>({uncertaintyMs:null}),watch:()=>()=>{},onChange:()=>()=>{},onDayChange:()=>()=>{}}),mountServerClock:()=>({destroy(){}}),ticketBoundaries:()=>[],SERVER_CLOCK_LABELS:{ko:{},ja:{}} },
   '../home-tickets': { plannedTickets:rows=>rows, homeTicketHtml:rows=>'<ol data-rows="'+rows.length+'"></ol>', updateTicketCountdowns(){} },
   '../home-planning': { upcomingHomeEvents:rows=>rows },
   '../home-news': {homeNewsHtml:()=>'<div data-home-news-ui></div>',mountHomeNews(){}},
-  '../state': { state: { get edition() { return edition; } } }, '../i18n': { t: k => k, getLocale: () => locale },
+  '../state': { state: { follows:[],get edition() { return edition; } } }, '../i18n': { t: k => k, getLocale: () => locale },
   '../ui': { esc, img: () => '<img alt="">', icon: () => '', money: (n, c) => c + ' ' + n, fmtDay: x => x, errorState: () => '<p>Error</p>', emptyState: x => `<p>${esc(x)}</p>`, safeImage: cui.safeImage, safeHref: cui.safeHref },
   '../cards': { artistName: a => a.name, posterCard: c => `<article data-poster="${esc(c.id)}"></article>`, festCard: c => `<article data-fest="${esc(c.id)}"></article>`, newsRow: () => '<li data-news></li>', releaseCard: () => '<article data-release></article>', boardHtml: rows => `<div class="fx-board" data-rows="${rows.length}"></div>`, chartRow: () => '<li data-chart></li>' },
   '../cm-i18n': { ct: k => k }, '../social': { when: () => '' }, '../player': { playList() {} }, '../../awards': { homeAwardsHtml: () => '<div data-awards></div>', mountHomeAwards() {} }, '../../awards/live': { awardsUpdatesHtml: () => '', mountAwardsUpdates() {} }, '../fx': { bindBoard() {} },

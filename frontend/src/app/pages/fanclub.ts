@@ -1,3 +1,5 @@
+import {directory} from '../pilot/common';
+import {ticketNow} from '../ui';
 import { safeExternal } from './_safety';
 /* 팬클럽 — 요금표 · 지금 열린 선행 · 가입부터 신청까지
  * 값은 각 공식 팬클럽 가입 페이지에서 읽은 것만. 못 읽은 칸은 비우지 않고 "가입 페이지 기준"으로 적는다. */
@@ -35,7 +37,7 @@ interface FcRow {
   cache?: FanclubCache | null; status?: string;
   artistId: string; artist: string; artistKo: string | null; artistLatin?: string | null; photo: string | null; official: string | null; found: boolean;
   name?: string | null; entry?: string; platform?: string | null; fees?: Fees | null; overseas?: string; payments?: string[]; languages?: string[];
-  source?: string; image?: string | null; saleOpen?: boolean | null; residence?: Residence | null; overseasJoin?: string | null; open?: { label: string; end: string | null; url: string; fcOnly?: boolean; overseasOk?: boolean; noJpPhone?: boolean }[];
+  source?: string; image?: string | null; saleOpen?: boolean | null; residence?: Residence | null; overseasJoin?: string | null; open?: { label: string; start?: string|null; end: string | null; url: string; fcOnly?: boolean; overseasOk?: boolean; noJpPhone?: boolean }[];
 }
 
 
@@ -43,12 +45,13 @@ export async function renderFanclubPage(root: HTMLElement, alive: () => boolean)
   const ed = state.edition;
   root.innerHTML = `
     <section class="page-head"><h1>${t('nav.fanclub')}</h1></section>
-    <div id="fcpBody">${skeletonRows(8)}</div>`;
-  let list: { items: FcRow[] }, feed: { windows: Concert[] }, fx: { jpyKrw?: number } | null;
+    ${directory()}<div id="fcpBody">${skeletonRows(8)}</div>`;
+  let failed=false;
+  let list: { items: FcRow[] }, feed: { windows: Concert[] }, fx: { jpyKrw?: number;date?:string } | null;
   try {
     [list, feed, fx] = await Promise.all([
       api(`/api/live/fanclub-list?edition=${ed}`),
-      api(`/api/live/fanclubs?edition=${ed}`).catch(() => ({ windows: [] })),
+      api(`/api/live/fanclubs?edition=${ed}`).catch(() => {failed=true;return { windows: [] };}),
       api('/api/live/fx').catch(() => null),
     ]);
   } catch {
@@ -64,11 +67,12 @@ export async function renderFanclubPage(root: HTMLElement, alive: () => boolean)
   const windows = feed.windows.filter((w) => !(w as Concert & { isPublic?: boolean }).isPublic);
   const nm = (x: FcRow) => esc(ja && /[가-힣]/.test(x.artist) && x.artistLatin ? x.artistLatin : x.artist);
   const kr = !ja;
-  const now = Date.now();
-  const isOpen = (x: FcRow) => (x.open || []).some((w) => !w.end || Date.parse(w.end) > now);
+  const now = ticketNow();
+  const isOpen = (x: FcRow) => !!(now!==null&&!x.cache?.lastError&&x.cache?.state!=='stale'&&(x.open || []).some((w) => w.start && Date.parse(w.start)<=now && w.end && Date.parse(w.end) > now));
   const plat = (x: FcRow) => platformOf({ platform: x.platform, entry: x.entry, home: (x as FcRow & { home?: string }).home });
-  const ovsOf = (x: FcRow) => { if (plat(x) === 'familyclub') return 'no'; if (x.overseas && x.overseas !== 'unknown') return x.overseas; const k = platKey(x.platform, x.entry || ''); const v = k ? PLATFORM_KNOW[k]?.overseas?.v : null; return v === 'yes' || v === 'no' ? v : 'unknown'; };
+  const ovsOf = (x: FcRow) => { if (x.cache?.lastError||x.cache?.state==='stale')return 'unknown'; if (plat(x) === 'familyclub') return 'no'; if (x.overseas && x.overseas !== 'unknown') return x.overseas; const k = platKey(x.platform, x.entry || ''); const v = k ? PLATFORM_KNOW[k]?.overseas?.v : null; return v === 'yes' || v === 'no' ? v : 'unknown'; };
   const cond = (x: FcRow) => {
+    if(x.cache?.lastError||x.cache?.state==='stale')return '<b>'+(ja?'入会条件を再確認':'가입 조건 재확인 필요')+'</b>';
     const o = ovsOf(x);
     const pays = x.residence?.overseas?.payments?.length ? payKo(x.residence.overseas.payments).join('·') : '';
     const main = o === 'yes' ? `<b class="ok">${t('fc.overseas.yes2')}</b>` : o === 'no' ? `<b class="ng">${t('fc.overseas.no2')}</b>` : o === 'limited' ? `<b>${t('fc.overseas.limited')}</b>` : plat(x) === 'weverse' ? `<b>${t('fc.overseas.wv')}</b>` : `<span class="muted">${t('fc.overseas.unknown2')}</span>`;
@@ -104,13 +108,14 @@ export async function renderFanclubPage(root: HTMLElement, alive: () => boolean)
       <div class="toolbar fc-toolbar"><label class="find">${icon('i-search')}<input type="search" id="fcQuery" maxlength="100" aria-label="${ja ? 'アーティスト・ファンクラブを検索' : '아티스트·팬클럽 검색'}" placeholder="${ja ? 'アーティスト・ファンクラブを検索' : '아티스트·팬클럽 검색'}"></label><div class="chips" role="group">
         <button type="button" class="chip on" data-f="all" aria-pressed="true">${t('fcl.all')} <span class="n">${counts.all}</span></button>
         ${kr ? `<button type="button" class="chip" data-f="ovs" aria-pressed="false">${t('fc.overseas.yes2')} <span class="n">${counts.ovs}</span></button>` : ''}
-        <button type="button" class="chip" data-f="open" aria-pressed="false">${t('fcp.openNow')} <span class="n">${counts.open}</span></button>
+        <button type="button" class="chip" data-f="open" aria-pressed="false">${t('fcp.openNow')} <span class="n">${failed||now===null?'?':counts.open||'·'}</span></button>
       </div><button type="button" class="btn btn-line browse-reset" id="fcReset" disabled>${ja ? '条件をリセット' : '조건 초기화'}</button></div>
       ${found.some((x) => x.cache?.lastError || x.cache?.state === 'stale') ? `<p class="fc-stale-note" role="note"><i class="fresh-dot" aria-hidden="true"></i>${ja ? '点の付いたカードは更新間隔を過ぎた情報です。料金・入会条件は入会前に公式ページでご確認ください。' : '점이 붙은 카드는 확인 주기가 지난 정보입니다. 회비·가입 조건은 가입 전에 공식 페이지에서 확인하세요.'}</p>` : ''}
+      ${failed||now===null||!counts.open?'<p class="fc-stale-note">'+(ja?'自動取得分は受付状況を確認できません。上の個別案内と公式サイトをご確認ください。':'자동 수집 목록에서 접수 여부를 확인하지 못했습니다. 위의 개별 안내와 공식 공지를 확인하세요.')+'</p>':''}
       <p class="fc-result-count" role="status" aria-live="polite"></p>
       ${found.length ? `<ul class="fct-grid" id="fcl">${found.map(row).join('')}</ul>` : emptyState(ja ? '表示できるファンクラブ情報はまだありません。' : '아직 표시할 팬클럽 정보가 없습니다.', `<a class="btn btn-line" href="#/artists">${ja ? 'アーティストを見る' : '아티스트 둘러보기'}</a>`)}
       <div class="fc-filter-empty browse-empty" hidden><h3>${ja ? '条件に合うファンクラブがありません' : '조건에 맞는 팬클럽이 없습니다'}</h3><p>${ja ? '検索語を短くするか、「条件をリセット」で全件を表示してください。' : '검색어를 짧게 바꾸거나 ‘조건 초기화’로 전체 목록을 확인하세요.'}</p><a href="#/artists">${ja ? 'アーティストから探す' : '아티스트에서 찾아보기'}</a></div>
-      <p class="src-note">${t('fcp.src')}${buyerCurrency() === 'KRW' && fx?.jpyKrw ? ` · ${t('fcp.fx', { v: (fx.jpyKrw * 100).toFixed(0) })}` : ''}</p>
+      <p class="src-note">${t('fcp.src')}${buyerCurrency() === 'KRW' && fx?.jpyKrw ? ` · ${t('fcp.fx', { v: (fx.jpyKrw * 100).toFixed(0) })} ${esc(fx.date||'')}` : ''}</p>
       ${missing.length ? `<details class="fcp-miss"><summary>${t('fcp.missing', { n: missing.length })}</summary><ul>${missing.map((x) => `<li><a href="#/artist/${encodeURIComponent(x.artistId)}">${esc(x.artist)}</a>${x.status === 'unverified' ? `<span class="muted"> ${ja ? '未確認' : '아직 확인하지 못함'}</span>` : ''}${fanclubCacheNotice(x.cache)}${x.official ? ` <a class="muted" href="${esc(safeExternal(x.official))}" target="_blank" rel="noopener">${t('fcp.official')}${icon('i-ext', 'ic xs')}</a>` : ''}</li>`).join('')}</ul></details>` : ''}
     </section>
     ${windows.length ? `<section class="sec"><div class="sec-head"><h2>${t('home.fanclub')}</h2><a class="more" href="#/concerts/tickets">${t('more')}</a></div><ul class="tlist">${windows.slice(0, 4).map((c) => ticketRow(c)).join('')}</ul></section>` : ''}

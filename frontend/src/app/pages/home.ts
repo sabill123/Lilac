@@ -1,3 +1,5 @@
+import {directory,findNotice,route} from '../pilot/common';
+import {phase} from '../pilot/rules';
 import { artistMarqueeHtml, mountArtistMarquee } from '../artist-marquee';
 /* 홈 — 아티스트 단위 팬덤 서비스의 첫 화면.
  *  주 기능 다섯 가지(아티스트 커뮤니티 · 팬클럽 가입 · 공연 · 발매 · 굿즈 구매)로 바로 이어지게 구성한다.
@@ -107,6 +109,12 @@ function supportNavHtml() {
   return '<nav class="h-shortcuts" aria-label="'+L('팬 활동 바로가기','ファン活動へのショートカット')+'">'+paths.map(p=>'<a href="'+p.url+'">'+icon(p.icon)+'<span><b>'+p.title+'</b></span>'+icon('i-chev-r','ic xs')+'</a>').join('')+'</nav>';
 }
 
+function prioritize(d:HomeData){
+  for(const a of [...d.artists,...(d.coverArtists||[])]){
+    const n=findNotice(a.id);
+    Object.assign(a,{priority:state.follows?.some(f=>f.artistId===a.id),planHref:n&&n.rounds.some(r=>phase(r,sharedServerClock().now())!=='closed')?route(n):undefined});
+  }
+}
 function sectionsHtml(d: HomeData) {
   const ed = state.edition, now = sharedServerClock().now();
   // No device-clock filtering: pending discovery is recomputed on the first server sync.
@@ -117,6 +125,7 @@ function sectionsHtml(d: HomeData) {
   const ch = d.chart.find(c=>c.country==='jp') || d.chart[0];
   const opens = plannedTickets([...d.fanclub, ...d.tickets]);
   return `
+    ${directory()}
     <section class="sec h-ticket-priority" id="secTickets">${head(L('다가오는 예매','これからのチケット受付'),'#/concerts/tickets',L('전체 일정','すべての予定'))}
       <div class="home-ticket-meta"><div class="home-ticket-clock"></div><details class="home-ticket-help"><summary>${L('일정 안내','予定について')}</summary><p class="home-ticket-method">${L('Lilac 서버 KST 기준. 남은 시간은 접수 일정이며, 매진·실제 접수 여부는 예매처에서 확인하세요.','LilacサーバーKST基準。残り時間は受付予定です。完売・実際の受付状況は販売サイトでご確認ください。')}</p></details></div>
       <div class="home-ticket-board">${homeTicketHtml(opens,now)}</div><p class="home-ticket-refresh" role="status"></p>
@@ -152,13 +161,14 @@ export async function renderHome(root: HTMLElement, alive: () => boolean) {
     d = await api(`/api/live/home?edition=${ed}`);
   } catch {
     if (!alive() || ctrl.signal.aborted || homeAbort !== ctrl) return;
-    root.innerHTML = errorState(t('err.generic'));
+    root.innerHTML = directory('',true) + errorState(t('err.generic')) + '<a class="pl-link" href="#/my">MY →</a>';
     root.querySelector('[data-retry]')?.addEventListener('click', () => renderHome(root, alive));
     return;
   }
   if (!alive() || ctrl.signal.aborted) return;
   calendarClockReady = sharedServerClock().now() !== null;
   d.portraitsPending = coverCandidateIds(d).length > 0;
+  prioritize(d);
   const stage = homeCoverHtml(d);
   root.innerHTML = stage + sectionsHtml(d);
   lastHomeData=d;
@@ -207,6 +217,7 @@ export async function refreshHome(root: HTMLElement, alive: () => boolean) {
   const previousCover=lastHomeData?JSON.stringify(coverSlides(lastHomeData)):null;
   if(previousCover!==JSON.stringify(coverSlides(d))){
     const old=root.querySelector<HTMLElement>('.home-cover,.cover-empty');
+    prioritize(d);
     if(old){const paused=old.querySelector('[data-cover-motion]')?.getAttribute('aria-pressed')==='true';coverAbort?.abort();old.outerHTML=homeCoverHtml(d);mountCover(root,d,ctrl);if(paused)root.querySelector<HTMLButtonElement>('[data-cover-motion]')?.click();}
   }
   lastHomeData=d;

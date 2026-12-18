@@ -1,3 +1,6 @@
+import {renderPlan} from './pilot/page';
+import {installFollowAlerts} from './pilot/follow';
+import {installAgenda} from './pilot/agenda';
 import { renderAssistance } from './pages/assist';
 /* Lilac 앱 진입점 — 셸(헤더·에디션 전환·내비게이션·푸터) + 해시 라우터 */
 import './app.css';
@@ -49,6 +52,7 @@ import { navEnter, navRestoreScroll } from './nav-memory';
 /* 리뉴얼 층은 맨 마지막에 — 앞선 층의 버튼·칩·커뮤니티 표현을 정리한다 */
 import './cover-stage.css';
 import './renewal.css';
+import './pilot/plan.css';
 
 type SiteModule = typeof import('../site');
 let sitePromise: Promise<SiteModule> | null = null;
@@ -176,7 +180,7 @@ function seg() {
 
 function markNav() {
   const s = seg()[0] || 'home';
-  const map: Record<string, string> = { release: 'goods', artist: 'artists', search: '', login: 'my', signup: 'my', guide: '', track: 'chart', e: 'concerts', concert: 'concerts' };
+  const map: Record<string, string> = { release: 'goods', artist: 'artists', search: '', login: 'my', signup: 'my', guide: '', track: 'chart', e: 'concerts', concert: 'concerts', plan:'concerts' };
   const cur = map[s] ?? s;
   document.querySelectorAll<HTMLAnchorElement>('.gnb a, .gnb-m a, .product-menu-links a, #mnav a, .hdr-me, .hdr-login').forEach((a) => {
     const on = a.dataset.r === cur;
@@ -276,6 +280,7 @@ async function renderInto(root: HTMLElement, alive: () => boolean, s: string, a:
         if (a === 'name' && b) await renderArtist(root, alive, { name: b });
         else await renderArtist(root, alive, { id: a });
         break;
+      case 'plan': await renderPlan(root,alive,a); break;
       case 'search': await renderSearch(root, alive); break;
       case 'my': await renderMy(root, alive); break;
       case 'login': renderAuth(root, 'login'); break;
@@ -435,6 +440,7 @@ async function boot() {
   if (hdrEl && 'ResizeObserver' in window) new ResizeObserver(() => document.documentElement.style.setProperty('--hdr-total', `${Math.round(hdrEl.getBoundingClientRect().height)}px`)).observe(hdrEl);
   document.querySelector('.skip-link')?.addEventListener('click', (e) => { e.preventDefault(); $('page').focus(); $('page').scrollIntoView({ block: 'start' }); });
   installFcTracking();
+  installAgenda();
   installFx();
   renderShell();
   contentLocalization=installContentLocalization({locale:getLocale,root:$('page'),identities:()=>Array.from(concertRegistry.values()).flatMap(c=>{const extra=(c as typeof c&{lineup?:{name:string}[]}).lineup||[];return [...(c.performer?[{id:'concert:'+c.performer,name:c.performer,nameKo:c.performerKo}]:[]),...(/^[\x20-\x7e]+$/.test(c.title)?[{id:'work:'+c.id,name:c.title}]:[]),...(c.venue&&(/[가-힣]/.test(c.venue)||/^[\x20-\x7e]+$/.test(c.venue))?[{id:'venue:'+c.venue,name:c.venue,venue:true}]:[]),...(c.fanclub?.name?[{id:'club:'+c.id,name:c.fanclub.name}]:[]),...extra.map(a=>({id:'lineup:'+a.name,name:a.name}))];}),controls:()=>document.getElementById('contentLanguageBar')});
@@ -457,5 +463,6 @@ async function boot() {
     if (passed) queueLive('tickets', 0);
   }, 30000);
   await loadSession().catch(() => {});
+  installFollowAlerts();
 }
 boot();

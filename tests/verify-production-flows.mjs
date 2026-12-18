@@ -7,6 +7,8 @@ import ts from '../frontend/node_modules/typescript/lib/typescript.js';
 let count = 0;
 const test = (name, fn) => { fn(); console.log(`PASS ${name}`); count++; };
 function load(file, globals = {}, modules = {}) {
+  modules['../pilot/common']={directory:()=>'',related:()=>''};
+  modules['../pilot/agenda']={addButton:()=>'',journal:()=>'',drawAgenda:()=>{}};
   const js = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const exports = {};
   vm.runInNewContext(js, { exports, require: (name) => { if(name==='./name-reading')return load('frontend/src/app/name-reading.ts'); if (!(name in modules)) throw new Error(`Unmocked import ${name}`); return modules[name]; }, URL, console: { error() {} }, ...globals });

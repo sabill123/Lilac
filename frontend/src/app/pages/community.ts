@@ -1,3 +1,4 @@
+import {notices} from '../pilot/common';
 /* 커뮤니티 — 팬들이 흩어진 정보를 나누는 게시판.
    Lilac 은 예매·가입·결제를 대신하지 않는다. 이 화면은 팬끼리 방법·후기·질문·번역을 주고받는 곳이다.
    #/community              게시판 머리(종합·원정/티켓·팬클럽 가입) · 내 커뮤니티 · 아티스트 커뮤니티 · 인기/최신 글
@@ -25,7 +26,7 @@ interface Gal { id: string; kind: 'general' | 'artist'; artist?: GArtist }
 interface Board extends Gal { heads: string[]; posts?: number; bestMin: number }
 interface Thumb { src: string; w: number | null; h: number | null }
 interface Row { board: string; no: number; head: string; title: string; nick: string; anon: boolean; tag: string | null; at: string; views: number; up: number; cmt: number; img: boolean; excerpt?: string; thumbs?: Thumb[]; imgCount?: number; gallery?: Gal }
-interface Post extends Row { body: string; images: Thumb[]; down: number; mine: boolean }
+interface Post extends Row { helpfulReviews?:number; body: string; images: Thumb[]; down: number; mine: boolean }
 
 const enc = encodeURIComponent;
 const L = (ko: string, ja: string) => (getLocale() === 'ja' ? ja : ko);
@@ -306,6 +307,7 @@ async function renderPost(root: HTMLElement, alive: () => boolean, id: string, n
   if (v.error) { root.innerHTML = `<div class="page cm fb"><div class="fb-empty"><p>${esc(v.error)}</p><a class="btn btn-line" href="${galHref(id)}">${ct('post.list')}</a></div></div>`; return; }
   const b: Board = { ...v.board, posts: l?.board?.posts };
   const p: Post = v.post;
+  const matched=notices.find(n=>n.artist===b.id&&n.rounds.some(r=>p.body.startsWith('['+n.slug+':'+r.key+']\n')));
   let my: number = v.myVote || 0;
   document.title = `${p.title} · ${gname(b)}`;
   const others: Row[] = (l?.items || []).filter((x: Row) => x.no !== no).slice(0, 5);
@@ -319,7 +321,9 @@ async function renderPost(root: HTMLElement, alive: () => boolean, id: string, n
         </div>
         <h1 class="pd-title">${esc(p.title)}</h1>
         <div class="fb-read-who">${avatar(p.nick, p.anon, 40)}<div>${who(p)}<span><time datetime="${esc(p.at)}">${esc(when(p.at, true))}</time> · ${ct('post.views')} ${p.views}</span></div></div>
-        <div class="pd-body">${bodyHtml(p.body, p.images)}</div>
+        ${!p.anon&&p.helpfulReviews?'<small>'+esc(L('이 게시판에서 추천 3개 이상 받은 공개 후기','この掲示板で推薦3件以上の公開レビュー'))+' · '+Number(p.helpfulReviews)+'</small>':''}
+        ${matched?'<a class="pl-link" href="#/plan/'+matched.slug+'">'+esc(matched.title)+' · '+L('팬 게시글입니다. 공식 근거 보기','ファン投稿です。公式情報を確認')+' →</a>':''}
+        <div class="pd-body">${bodyHtml(matched?p.body.slice(p.body.indexOf('\n')+1):p.body, p.images)}</div>
         ${refsHtml(p.body)}
         <div class="fb-read-acts pd-acts">
           <button type="button" class="vote" data-vote="1" aria-label="${ct('post.up')}" aria-pressed="${my === 1}">${icon('i-up', 'ic')}<span>${ct('post.up')}</span><b>${p.up}</b></button>
@@ -441,6 +445,18 @@ async function renderWrite(root: HTMLElement, alive: () => boolean, id: string) 
   bindCover(root, b);
   const form = root.querySelector<HTMLFormElement>('.wr')!;
   const ta = form.querySelector<HTMLTextAreaElement>('textarea')!;
+  const ctx=params().get('notice')||'',kind=params().get('kind')||'';
+  const notice=notices.find(n=>n.artist===b.id&&n.rounds.some(r=>n.slug+':'+r.key===ctx));
+  if(notice){
+    const round=notice.rounds.find(r=>notice.slug+':'+r.key===ctx)!;
+    const head=kind==='review'?'review':kind==='fix'?'info':'ask';
+    const pick=form.querySelector<HTMLInputElement>('input[value="'+head+'"]');if(pick)pick.checked=true;
+    const label=kind==='fix'?L('정정 제보','訂正提案'):kind==='ask'?L('질문','質問'):L('경험담','体験談');
+    form.querySelector<HTMLInputElement>('.wr-title')!.value=('['+label+'] '+round.name+' ').slice(0,46);
+    form.dataset.context=ctx;
+    ta.placeholder=kind==='fix'?L('어떤 정보가 바뀌었나요? 공식 근거와 확인일을 남겨 주세요.','変更点・公式の根拠・確認日を記載してください。'):L('거주 국가, 시도한 절차, 결과를 남겨 주세요. 개인정보는 제외하세요.','居住国や手順、結果を記載し、個人情報は含めないでください。');
+    ta.insertAdjacentHTML('beforebegin','<a class="pl-link" href="#/plan/'+notice.slug+'">'+esc(notice.title)+' · '+esc(round.name)+'</a>');
+  }
   const list = form.querySelector<HTMLElement>('.wr-pics')!;
   const err = form.querySelector<HTMLElement>('.form-err')!;
   const linkIn = form.querySelector<HTMLInputElement>('[data-link-in]')!;
@@ -499,11 +515,13 @@ async function renderWrite(root: HTMLElement, alive: () => boolean, id: string) 
     const title = String(f.get('title') || '').trim();
     const body = String(f.get('body') || '');
     if (!title) { err.textContent = ct('wr.titlePh'); form.querySelector<HTMLInputElement>('[name=title]')!.focus(); return; }
+    if (form.dataset.context && body.length + form.dataset.context.length + 3 > 8000) { err.textContent=L('글이 너무 깁니다.','本文が長すぎます。');return; }
+    if (form.dataset.context && kind==='fix' && !/https:\/\/[^\s/]+/i.test(body)) {err.textContent=L('변경된 공식 공지 주소를 본문에 추가하세요.','変更された公式案内のURLを本文に追加してください。'); ta.focus();return;}
     if (!body.trim() && !pics.length) { err.textContent = ct('wr.bodyPh'); ta.focus(); return; }
     const btn = form.querySelector<HTMLButtonElement>('button.btn-solid')!;
     sending = true;
     btn.disabled = true; btn.textContent = ct('wr.sending');
-    const res = await api(`/api/community/b/${enc(b.id)}`, { method: 'POST', body: JSON.stringify({ head: f.get('head'), title, body, anon: !!f.get('anon'), images: pics.map(({ data, w, h }) => ({ data, w, h })) }) }).catch((x) => { err.textContent = x.message; return null; });
+    const res = await api(`/api/community/b/${enc(b.id)}`, { method: 'POST', body: JSON.stringify({ head: f.get('head'), title, body:form.dataset.context?'['+form.dataset.context+']\n'+body:body, anon: !!f.get('anon'), images: pics.map(({ data, w, h }) => ({ data, w, h })) }) }).catch((x) => { err.textContent = x.message; return null; });
     sending = false;
     btn.disabled = false; btn.textContent = ct('wr.submit');
     if (res?.no && alive()) location.hash = `#/community/${enc(b.id)}/${res.no}`;

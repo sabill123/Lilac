@@ -1,3 +1,4 @@
+import { scheduled } from '../work-budget.mjs';
 import { deriveEditionSources } from '../release-images.mjs';
 import { collectOfficialPortrait } from './official-portraits.mjs';
 import { buildCoverMedia, editionReleaseRows } from './cover-media.mjs';
@@ -1617,7 +1618,8 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
     const tours = [];
     for (const page of fc.pages || []) {
       const upcoming = (page.shows || []).filter((x) => x.date >= todayKst());
-      const live = (page.sales || []).filter((x) => x.end && Date.parse(x.end) > now && !x.ended);
+      const current = !fc.cache?.lastError && !['stale','pending'].includes(fc.cache?.state);
+      const live = (page.sales || []).filter((x) => current && x.end && Date.parse(x.end) > now && !x.ended);
       const byDir = new Map();
       for (const sh of upcoming) {
         const d = dirOf(sh.country);
@@ -1645,7 +1647,7 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
         const label = cleanLabel(w.label);
         const item = {
           ...base,
-          id: `fc:${createHash('sha1').update(`${a.id}|${w.start}|${w.end}|${w.trade ? 't' : ''}|${label}`).digest('hex').slice(0, 12)}`,
+          id: `fc:${createHash('sha1').update(`${a.id}|${w.start}|${w.end}|${w.trade ? 't' : ''}|${label}|${page.url}|${w.condition||''}`).digest('hex').slice(0, 12)}`,
           ticketOpenAt: opens ? w.start : null, ticketOpenLabel: label, closesAt: w.end,
           openSchedule: [{ at: w.start, endAt: w.end, label }],
           saleType: label, saleSortAt: opens ? w.start : w.end,
@@ -1654,9 +1656,9 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
           overseasOk: !!w.overseas || !!w.noJpPhone, noJpPhone: !!w.noJpPhone, condition: w.condition, ticketing: w.ticketing,
           joinDuringWindow: !!page.notes?.joinDuringWindow, faceId: !!page.notes?.faceId, companionMember: !!w.companion,
         };
-        // 같은 접수가 투어 특설 페이지와 공지 페이지에 모두 실린다 — 기간이 같으면 하나로
+        // A shared deadline does not imply the same tier, venue, channel or companion rules.
         const list = w.trade ? trades : windows;
-        const dup = list.find((x) => x.artistId === item.artistId && x.openSchedule[0].at === w.start && x.closesAt === w.end && x.isPublic === item.isPublic && x.overseasOk === item.overseasOk);
+        const dup = list.find((x) => x.artistId === item.artistId && x.openSchedule[0].at === w.start && x.closesAt === w.end && x.isPublic === item.isPublic && x.overseasOk === item.overseasOk && x.id===item.id && x.companionMember===item.companionMember && x.noJpPhone===item.noJpPhone && x.fcOnly===item.fcOnly);
         if (dup) {
           if (label.length > dup.saleType.length && label.length < 60) { dup.saleType = label; dup.ticketOpenLabel = label; }
           dup.joinDuringWindow ||= item.joinDuringWindow;
@@ -1676,8 +1678,8 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
           status: live.some((w) => !w.trade && Date.parse(w.start) <= now) ? 'onsale' : live.some((w) => !w.trade) ? 'upcoming' : 'unknown',
           fcOnly: fcSales.length > 0 && fcSales.every((x) => x.fcOnly),
           fcFirst: true,
-          overseasOk: fcSales.some((x) => x.overseas || x.noJpPhone),
-          noJpPhone: fcSales.some((x) => x.noJpPhone),
+          // Do not propagate a single round's overseas exception to a whole tour.
+          overseasOk: false, noJpPhone: false,
           openSchedule: live.filter((w) => !w.trade).map((w) => ({ at: w.start, endAt: w.end, label: cleanLabel(w.label) })),
         });
       }
@@ -1698,8 +1700,7 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
       if (u.title.length > t.title.length) u.title = t.title;
       for (const o of t.openSchedule || []) if (!u.openSchedule.some((x) => x.at === o.at && x.endAt === o.endAt)) u.openSchedule.push(o);
       if (t.status === 'onsale') u.status = 'onsale';
-      u.overseasOk ||= t.overseasOk;
-      u.noJpPhone ||= t.noJpPhone;
+      u.fcOnly = u.fcOnly && t.fcOnly;
     }
     // 창이 가리키는 공연의 제목도 짧은 쪽(합친 투어 제목)으로
     for (const w of windows) {
@@ -1747,7 +1748,7 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
         if (fc?.found) {
           const it = fcItems(a, fc);
           const open = it.windows.filter((w) => !w.isPublic);
-          out.push({ ...base, found: true, name: fc.facts?.name || null, entry: fc.entry || fc.home, home: fc.home, platform: fc.platform || fc.facts?.platform || null, fees: fc.facts?.fees || null, overseas: fc.facts?.overseas || 'unknown', payments: fc.facts?.payments || [], languages: fc.facts?.languages || [], residence: fc.facts?.residence || null, overseasJoin: fc.facts?.overseasJoin || null, image: fc.facts?.image || null, period: fc.facts?.period || null, saleOpen: fc.facts?.saleOpen ?? null, source: fc.facts?.url || fc.entry, checkedAt: fc.checkedAt || null, cache: fc.cache || null, open: open.slice(0, 3).map((w) => ({ label: w.saleType, end: w.closesAt, start: w.openSchedule?.[0]?.at || null, url: w.url, fcOnly: w.fcOnly, overseasOk: w.overseasOk, noJpPhone: w.noJpPhone })) });
+          out.push({ ...base, found: true, name: fc.facts?.name || null, entry: fc.entry || fc.home, home: fc.home, platform: fc.platform || fc.facts?.platform || null, fees: fc.facts?.fees || null, overseas: fc.facts?.overseas || 'unknown', payments: fc.facts?.payments || [], languages: fc.facts?.languages || [], residence: fc.facts?.residence || null, overseasJoin: fc.facts?.overseasJoin || null, image: fc.facts?.image || null, period: fc.facts?.period || null, saleOpen: fc.facts?.saleOpen ?? null, source: fc.facts?.url || fc.entry, checkedAt: fc.checkedAt || null, cache: fc.cache || null, open: open.slice(0, 40).map((w) => ({ label: w.saleType, end: w.closesAt, start: w.openSchedule?.[0]?.at || null, url: w.url, fcOnly: w.fcOnly, overseasOk: w.overseasOk, noJpPhone: w.noJpPhone })) });
         } else {
           out.push({ ...base, found: false, status: fc ? 'not_found' : 'unverified', reason: fc?.reason || null, cache: fc?.cache || null });
         }
@@ -1893,12 +1894,12 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
           /* 작업 하나가 끝나지 않으면 다음 주기가 영영 오지 않는다 — 주기의 3배(최소 5분)를 넘기면 실패로 넘긴다 */
           const cap = Math.max(5 * MIN, job.every * 3);
           let capT;
-          const r = await Promise.race([job.run(), new Promise((_, rej) => { capT = setTimeout(() => rej(new Error(`job timeout ${Math.round(cap / 1000)}s`)), cap); capT.unref?.(); })]).finally(() => clearTimeout(capT));
+          const r = await Promise.race([scheduled('live:' + job.name, job.run), new Promise((_, rej) => { capT = setTimeout(() => rej(new Error(`job timeout ${Math.round(cap / 1000)}s`)), cap); capT.unref?.(); })]).finally(() => clearTimeout(capT));
           st.lastResult = typeof r === 'number' ? r : r && typeof r === 'object' && !('value' in r) && !('items' in r) ? r : undefined; st.lastError = r?.lastError || r?.cache?.lastError || null; } catch (e) { st.lastError = String(e?.message || e); }
         st.runs++;
         st.lastAt = new Date().toISOString();
         st.lastMs = Date.now() - t0;
-        const wait = job.every + Math.round(job.every * 0.1 * Math.random());
+        const wait = st.lastError === 'budget_deferred' ? 45000 + Math.random() * 15000 : job.every + Math.round(job.every * 0.1 * Math.random());
         st.next = new Date(Date.now() + wait).toISOString();
         if (realtimeStarted) scheduleSync(tick, wait);
       };
@@ -1925,7 +1926,7 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
       await tickets({ edition: 'jp' });
       await concerts({ edition: 'kr', scope: 'abroad' });
       await festivals({ edition: 'kr' }).catch(() => {});
-      await fillPhotos();
+      // Photo sync already has its own recurring job. Membership checks must not queue behind it.
       await warmFanclubs();
     } catch (e) {
       console.warn('[live] warm 실패', e?.message || e);

@@ -1,3 +1,5 @@
+import {directory} from '../pilot/common';
+import {journal,drawAgenda} from '../pilot/agenda';
 /* 검색 · MY · 로그인/가입 */
 import { api } from '../../api';
 import { state, login, signup, logout, onChange, forgetSession, refreshMe2 } from '../state';
@@ -11,7 +13,7 @@ import type { ArtistLite, Concert, Release, News } from '../cards';
 export async function renderSearch(root: HTMLElement, alive: () => boolean) {
   const q = (params().get('q') || '').trim();
   root.innerHTML = `<div class="task-page task-search">${!q ? `<section class="page-head"><h1>${t('search.go')}</h1></section>` : ''}<label class="task-search-label sr-only" for="searchQuery">${t('search.ph')}</label><form class="bigsearch" id="sForm" role="search">${icon('i-search')}<input id="searchQuery" type="search" name="q" value="${esc(q)}" placeholder="${t('search.ph')}" autocomplete="off" aria-label="${t('search.ph')}"${q ? '' : ' autofocus'}><button class="btn btn-solid">${t('search.go')}</button></form>
-    ${q ? `<section class="page-head search-head"><h1>${esc(t('s.title', { q }))}</h1></section>` : ''}<div id="sBody" aria-busy="true">${skeletonRows(6)}</div></div>`;
+    ${q ? `<section class="page-head search-head"><h1>${esc(t('s.title', { q }))}</h1></section>` : ''}${directory(q)}<div id="sBody" aria-busy="true">${skeletonRows(6)}</div></div>`;
   const form = root.querySelector<HTMLFormElement>('#sForm')!;
   form.addEventListener('submit', (e) => { e.preventDefault(); const v = String(new FormData(form).get('q') || '').trim(); if (v) location.hash = `#/search?q=${encodeURIComponent(v)}`; });
   if (!q) {
@@ -43,7 +45,7 @@ export async function renderSearch(root: HTMLElement, alive: () => boolean) {
   const none = !r.artists.length && !r.concerts.length && !r.releases.length;
   body.innerHTML = `
     ${none ? emptyState(t('s.none', { q }), `<div class="browse-search-recovery"><p>${getLocale() === 'ja' ? '表記やスペースを変えるか、アーティスト名の一部で検索してください。カテゴリからも探せます。' : '표기나 띄어쓰기를 바꾸거나 아티스트 이름의 일부로 검색해 보세요. 아래 목록에서도 찾아볼 수 있습니다.'}</p><nav class="browse-recovery-links" aria-label="${getLocale() === 'ja' ? '別の探し方' : '다른 탐색 방법'}"><a class="btn btn-line" href="#/artists">${t('s.artists')}</a><a class="btn btn-line" href="#/concerts">${t('s.concerts')}</a><a class="btn btn-line" href="#/releases">${t('s.releases')}</a></nav></div>`) : ''}
-    ${r.artists.length ? `<section class="sec"><div class="sec-head"><h2>${t('s.artists')}</h2></div><div class="grid-artists">${r.artists.map(artistCard).join('')}</div></section>` : ''}
+    ${r.artists.length ? `<section class="sec"><div class="sec-head"><h2>${t('s.artists')}</h2></div><div class="grid-artists">${r.artists.map(a=>'<div>'+artistCard(a)+'<a class="pl-link" href="#/fanclub/'+encodeURIComponent(a.id)+'">'+t('nav.fanclub')+' →</a></div>').join('')}</div></section>` : ''}
     ${r.concerts.length ? `<section class="sec"><div class="sec-head"><h2>${t('s.concerts')}</h2></div><div class="grid-posters">${r.concerts.map(posterCard).join('')}</div></section>` : ''}
     ${r.releases.length ? `<section class="sec"><div class="sec-head"><h2>${t('s.releases')}</h2></div><div class="grid-squares">${r.releases.map(releaseCard).join('')}</div></section>` : ''}
     <section class="sec more-links">
@@ -55,13 +57,13 @@ export async function renderSearch(root: HTMLElement, alive: () => boolean) {
 export async function renderMy(root: HTMLElement, alive: () => boolean) {
   if (!state.me) {
     root.innerHTML = `<div class="task-page task-my task-guest"><section class="page-head"><h1>${t('my.title')}</h1><p class="lede">${t('my.guest')}</p></section>
-      <div class="auth-cta"><a class="btn btn-solid" href="#/login?next=%2Fmy">${t('auth.login')}</a><a class="btn btn-line" href="#/signup?next=%2Fmy">${t('auth.signup')}</a></div></div>`;
-    return;
+      ${journal()}<div class="auth-cta"><a class="btn btn-solid" href="#/login?next=%2Fmy">${t('auth.login')}</a><a class="btn btn-line" href="#/signup?next=%2Fmy">${t('auth.signup')}</a></div></div>`;
+    void drawAgenda(root);return;
   }
   const follows = state.follows;
   root.innerHTML = `<div class="task-page task-my">
     <section class="page-head my-head">${icon('i-profile','ic profile-avatar')}<div><h1>${esc(state.me.name)}</h1><p class="muted">${esc(state.me.email)}</p></div><button class="btn btn-ghost" id="myOut">${t('my.logout')}</button></section>
-    <section class="sec"><div class="sec-head"><h2>${t('my.follows')}</h2><a class="more" href="#/artists">${t('my.findArtists')}${icon('i-chev-r', 'ic xs')}</a></div>
+    ${journal()}<section class="sec"><div class="sec-head"><h2>${t('my.follows')}</h2><a class="more" href="#/artists">${t('my.findArtists')}${icon('i-chev-r', 'ic xs')}</a></div>
       ${follows.length ? `<div class="chips">${follows.map((f) => `<a class="chip" href="${f.artistId.startsWith('name:') ? `#/artist/name/${encodeURIComponent(f.artistId.slice(5))}` : `#/artist/${encodeURIComponent(f.artistId)}`}">${esc(f.name || f.artistId)}</a>`).join('')}</div>` : emptyState(t('my.noFollows'), `<a class="btn btn-solid" href="#/artists">${t('my.findArtists')}</a>`)}
     </section>
     <section class="sec" id="myLikes"><div class="sec-head"><h2>${ct('mine.likes')}</h2></div><ul class="like-list">${skeletonRows(2, 'sk-line')}</ul></section>
@@ -69,6 +71,7 @@ export async function renderMy(root: HTMLElement, alive: () => boolean) {
     <section class="sec" id="myShows"><div class="sec-head"><h2>${t('my.shows')}</h2></div></section>
     <section class="sec" id="myNews"><div class="sec-head"><h2>${t('my.news')}</h2></div></section>
     ${accountHtml()}</div>`;
+  void drawAgenda(root);
   bindAccount(root);
   root.querySelector('#myOut')!.addEventListener('click', async () => { try { await logout(); location.hash = '#/'; } catch { toast(t('err.generic')); } });
   api('/api/social/mine').then((r: { items: { key: string; kind: 'concert' | 'release' | 'track' | 'fanclub'; ref: string; snap: { title: string; artist?: string; performer?: string; poster?: string; artwork?: string; image?: string; id?: string } }[] }) => {
