@@ -22,7 +22,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 
 /* 사용자가 만든 데이터만. 카탈로그·차트·실시간 수집 캐시는 다시 만들 수 있어 올리지 않는다 */
-export const USER_PATHS = ['users.json', 'sessions.json', 'contacts.json', 'groupbuys.json', 'user', 'community', 'social', 'live-cache/kv-fc-referrals.json'];
+export const USER_PATHS = ['users.json', 'sessions.json', 'contacts.json', 'groupbuys.json', 'metrics.json', 'user', 'community', 'social', 'live-cache/kv-fc-referrals.json'];
 const MAX_FILE = 20 * 1024 * 1024;
 /* 수집 캐시: live-cache/*.json 중 사용자 데이터(팬클럽 추천 클릭)는 제외 */
 export const COLLECTED_DIR = 'live-cache';

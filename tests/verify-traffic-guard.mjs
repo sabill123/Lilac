@@ -42,6 +42,7 @@ check('무거운 요청: 도우미·검색·글 올리기', isHeavy('POST', '/ap
 check('가벼운 요청은 계속 받는다: 글 읽기·목록·로그인·홈', !isHeavy('GET', '/api/community/b/vaundy') && !isHeavy('GET', '/api/community/b/vaundy/3') && !isHeavy('POST', '/api/auth/login') && !isHeavy('GET', '/api/live/home') && !isHeavy('GET', '/api/health'));
 const src = readFileSync(new URL('../backend/server.mjs', import.meta.url), 'utf8');
 check('서버가 캐시·압박·업로드 제한을 실제로 건다', src.includes('app.use(edgeCache())') && src.includes('pressure.pressured()') && (src.match(/return largeBody\(req, res, next\)/g) || []).length === 2 && !/return jsonLarge\(req, res, next\);\n    \}/.test(src));
+check('작은 글은 업로드 제한을 거치지 않는다', /len <= 262144\) return jsonLarge/.test(src));
 check('부하 상태는 관리 경로에만 있다', src.includes("app.get('/api/admin/load'") && !/api\/health'[^\n]*memoryUsage/.test(src));
 console.log(`${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

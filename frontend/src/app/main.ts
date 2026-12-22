@@ -212,12 +212,29 @@ function watchTicketRoute(root:HTMLElement){
 }
 let hadServerTime=false;
 sharedServerClock().onChange(()=>{const known=sharedServerClock().now()!==null;if(known&&!hadServerTime&&['concerts','concert','fanclub','artist'].includes(seg()[0]))queueLive('tickets',0);hadServerTime=known;});
+/* 방문 집계: 화면 이름과 처음 들어온 경로(다른 사이트의 주소 중 도메인만)만 보낸다. 쿠키·식별자는 쓰지 않는다. */
+let lastVisit = '', visitAt = 0, firstVisit = true;
+function countVisit() {
+  const r = seg()[0] || '';
+  const t = Date.now();
+  if (r === lastVisit && t - visitAt < 1500) return;
+  lastVisit = r; visitAt = t;
+  const body: { r: string; ref?: string; u?: string } = { r };
+  if (firstVisit) {
+    firstVisit = false;
+    try { const h = document.referrer ? new URL(document.referrer).hostname : ''; if (h && h !== location.hostname) body.ref = h; } catch { /* 주소가 아니면 보내지 않는다 */ }
+    const u = new URLSearchParams(location.search).get('utm_source') || new URLSearchParams(location.hash.split('?')[1] || '').get('utm_source');
+    if (u) body.u = u.slice(0, 40);
+  }
+  try { void fetch('/api/hit', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {}); } catch { /* 집계 실패는 화면에 영향이 없다 */ }
+}
 async function route() {
   cleanupTicketBoundaries();
   document.querySelector<HTMLDialogElement>('#productMenu[open]')?.close();
   markRoute();
   /* 방문 기록 항목에 번호를 매긴다 — 뒤로 가기로 돌아온 화면이면 그린 뒤 보던 위치로 되돌린다 */
   const nav = navEnter();
+  countVisit();
   const my = ++gen;
   const alive = () => my === gen;
   const [s, a, b] = seg();

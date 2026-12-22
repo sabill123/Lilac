@@ -8,6 +8,7 @@ const EDGE_RULES = [
   [/^\/api\/live\/(?:home|artists|concerts|tickets|festivals|fanclubs|fanclub-list|awards|releases|chart-moves|fx|status)$/, 60, 120],
   [/^\/api\/live\/(?:artist|news|goods|detail)$/, 120, 300],
   [/^\/api\/community\/galleries$/, 60, 120],
+  [/^\/api\/stats$/, 300, 600],
   [/^\/api\/(?:charts|chart|editorial|releases|fx\/series|store\/releases|fandom\/mechanics)$/, 120, 300],
   [/^\/api\/db\/(?:artists|tracks|events|products|fx|releases)$/, 300, 600],
 ];

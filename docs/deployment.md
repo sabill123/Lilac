@@ -50,3 +50,4 @@
 - **상태 확인**: `GET /api/admin/load`(헤더 `X-Lilac-Admin-Token`)가 메모리·최고 사용량·거절 건수·동시 업로드를 돌려준다. `/api/health` 에는 싣지 않는다.
 - **글쓰기 도우미(AI)**: `LILAC_AI_URL`·`LILAC_AI_KEY`·`LILAC_AI_MODEL` 이 모두 있을 때만 모델을 부른다(HTTPS, OpenAI 호환). 없으면 글의 틀만 만든다. 회원 20회/일·전체 400회/일(`LILAC_AI_DAILY_PER_USER`, `LILAC_AI_DAILY_TOTAL`)로 묶여 있어 하루 비용의 상한이 정해진다.
 - 로컬 시험(동시 40, 공개 조회 1,200건 + 7MB 업로드 동시 6건): 조회 전부 200, 업로드는 2건만 받고 나머지 거절, 최고 RSS 312MB. 운영 인스턴스(CPU 0.1)의 처리량을 보증하는 수치는 아니다.
+- **방문 집계**(`backend/lib/metrics.mjs`): 화면이 바뀔 때 `POST /api/hit` 으로 화면 이름과 처음 들어온 사이트의 도메인·`utm_source` 만 보낸다. 쿠키와 외부 분석 도구는 쓰지 않고, 방문자는 (IP+브라우저+날짜+서버 비밀값) 해시로 그날만 구분한다(IP 원문 미저장, 검색 로봇 제외). `GET /api/stats` 는 날짜별 페이지뷰·방문자·가입·글 수 합계만 공개하고, 화면별·유입별 수는 `GET /api/admin/metrics`(관리 토큰)에 있다. 1분마다 `metrics.json` 으로 저장되어 Postgres에 동기화된다.

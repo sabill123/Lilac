@@ -28,6 +28,7 @@ import { createLiveService } from './lib/live/service.mjs';
 import { unescapeHtml } from './lib/live/http.mjs';
 import { createCommunity } from './lib/community.mjs';
 import { edgeCache, createGate, createPressure, isHeavy, containerLimitMb } from './lib/guard.mjs';
+import { createMetrics } from './lib/metrics.mjs';
 import { createAiWriter } from './lib/ai-writer.mjs';
 import { fetchText as fetchPublicText } from './lib/live/http.mjs';
 import { createPersistence } from './lib/persist.mjs';
@@ -309,6 +310,9 @@ const jsonMedium = express.json({ limit: '256kb', inflate: false });
 const jsonLarge = express.json({ limit: '8mb', inflate: false });
 /* 사진이 든 본문은 동시에 2개까지만 읽는다(8MB 본문이 한꺼번에 몰려 메모리 한도를 넘지 않게) */
 const largeBody = (req, res, next) => {
+  /* 글만 있는 작은 본문(256KB 이하)은 제한 없이 받는다. 길이를 밝히지 않은 요청은 큰 본문으로 본다. */
+  const len = Number(req.headers['content-length']);
+  if (Number.isFinite(len) && len <= 262144) return jsonLarge(req, res, next);
   if (!uploadGate.enter(res)) { res.set('Retry-After', '5'); res.set('Connection', 'close'); return res.status(503).json({ error: '올리는 글이 많아 잠시 후 다시 시도해 주세요', code: 'BUSY' }); }
   return jsonLarge(req, res, next);
 };
@@ -1614,6 +1618,7 @@ app.post('/api/auth/signup', async (req, res) => {
   await writeJson('users', users);
   signupPerIp.add(ip); signupGlobal.add('all');
   const token = await issueSession(user.id);
+  void metrics.count('signups');
   res.json({ token, user: publicUser(user) });
   });
 });
@@ -3001,7 +3006,7 @@ import { installNotices } from './lib/notice-check.mjs';
 installNotices(app, scheduleBackground);
 const community = createCommunity({
   dbDir: DB_DIR, readJson, writeJson, withLock, currentUser,
-  onActivity: (info) => live.notify('community', info),
+  onActivity: (info) => { if (info?.kind === 'post') void metrics.count('posts'); return live.notify('community', info); },
   artistBrief: (id) => live.artistBrief(id),
   artistsFor: async (edition) => (await live.artists({ edition })).items,
 });
@@ -3014,6 +3019,15 @@ const batch = (name, run) => scheduled(name, run, true).then(result => {
 });
 const LIVE_WARM_MS = 45 * 60 * 1000;
 
+/* ---------- 방문 집계(backend/lib/metrics.mjs): 쿠키 없이 하루 단위 합계만 ---------- */
+const metrics = createMetrics({ readJson, writeJson });
+app.post('/api/hit', (req, res) => {
+  const b = req.body || {};
+  void metrics.hit({ ip: clientIp(req), ua: String(req.headers['user-agent'] || ''), route: String(b.r ?? '').slice(0, 30), ref: String(b.ref ?? '').slice(0, 90), utm: String(b.u ?? '').slice(0, 50) }).catch(() => {});
+  res.status(204).end();
+});
+app.get('/api/stats', async (req, res) => res.json(await metrics.summary(req.query.days)));
+app.get('/api/admin/metrics', async (req, res) => res.json(await metrics.detail(req.query.days)));
 app.use('/api', (req, res) => {
   res.status(404).json({ error: `알 수 없는 엔드포인트: ${req.method} ${req.path}`, code: 'NOT_FOUND' });
 });
@@ -3106,6 +3120,7 @@ let shutdownPromise = null;
 function shutdown(reason) {
   if (shutdownPromise) return shutdownPromise;
   shuttingDown = true;
+  void metrics.flush();
   console.log('[lilac] graceful shutdown:', reason);
   const deadline = setTimeout(async () => {
     console.error('[lilac] shutdown drain deadline exceeded');
