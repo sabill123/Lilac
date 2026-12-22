@@ -262,10 +262,12 @@ app.use((req, res, next) => {
   res.set('Retry-After', '20');
   res.status(503).json({ error: '접속이 많아 잠시 후 다시 시도해 주세요', code: 'BUSY' });
 });
-/* ---------- 실시간 스트림(SSE) 연결 상한: 전체 300, 방문자당 8, 연결 하나는 최대 3분 ----------
-   방문자당 8: 통신사 공유 IP(여러 사람이 한 주소)와 새로 고침으로 잠시 남는 연결을 감안한 값 */
+/* ---------- 실시간 스트림(SSE) 연결 상한: 전체 300, 방문자당 12, 연결 하나는 최대 3분 ----------
+   방문자당 12: 통신사 공유 IP(여러 사람이 한 주소)를 감안한 값.
+   Vercel 을 거치면 브라우저가 닫은 연결의 닫힘 신호가 오지 않아(운영 실측) 새로 고침 몇 번에 자리가 다 찼다.
+   상한에 닿으면 그 방문자의 15초 넘은 가장 오래된 연결을 끝내고 새 연결을 받는다 */
 /* 상대 주소당 120: 방문자 주소는 원본으로 직접 보내면 꾸밀 수 있다. 한 상대가 주소를 바꿔 가며 300자리를 다 잡지 못하게 한다 */
-const streamSlots = createStreamSlots({ maxTotal: 300, maxPerKey: 8, maxPerGroup: Number(process.env.LILAC_SSE_PER_PEER) || 120, ttlMs: Number(process.env.LILAC_SSE_MAX_MS) || 3 * 60_000 });
+const streamSlots = createStreamSlots({ maxTotal: 300, maxPerKey: 12, evictAfterMs: 15_000, maxPerGroup: Number(process.env.LILAC_SSE_PER_PEER) || 120, ttlMs: Number(process.env.LILAC_SSE_MAX_MS) || 3 * 60_000 });
 app.use('/api/live/stream', (req, res, next) => {
   if (req.method !== 'GET') return next();
   if (!streamSlots.enter(clientIp(req), req, res, clientOf(req).peer)) { res.set('Retry-After', '30'); return res.status(503).json({ error: '실시간 연결이 너무 많습니다', code: 'STREAM_LIMIT' }); }

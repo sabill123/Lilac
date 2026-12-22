@@ -68,6 +68,24 @@ check('부하 상태는 관리 경로에만 있다', src.includes("app.get('/api
   r1.emit('close'); r1.emit('close');
   check('닫히면 상대 자리도 한 번만 빈다', g.groupCount('peer') === 2 && g.enter('v5', mk(), mk(), 'peer') && g.groupCount('peer') === 3);
   check('상대 정보가 없으면 예전처럼 방문자·전체 상한만 본다', (() => { const n = createStreamSlots({ maxTotal: 2, maxPerKey: 2, maxPerGroup: 1, ttlMs: 5000 }); return n.enter('a', mk(), mk()) && n.enter('a', mk(), mk()) && n.enter('b', mk(), mk()) === false; })());
+  /* 닫힘 신호가 오지 않는 프록시 뒤: 상한에 닿으면 충분히 오래된 연결을 끝내고 새 연결을 받는다 */
+  let clock = 1000;
+  const ev = createStreamSlots({ maxTotal: 5, maxPerKey: 2, maxPerGroup: 4, ttlMs: 60_000, evictAfterMs: 15_000, now: () => clock });
+  const e1 = mk(), e2 = mk(), e3 = mk(), e4 = mk();
+  ev.enter('a', mk(), e1, 'p'); clock += 1000; ev.enter('a', mk(), e2, 'p');
+  check('방금 연 연결은 밀어내지 않는다(여러 창이 서로 끊는 일 방지)', ev.enter('a', mk(), e3, 'p') === false && !e1.ended && ev.count('a') === 2);
+  clock += 15_000;
+  check('오래된 연결을 끝내고 새 연결을 받는다', ev.enter('a', mk(), e3, 'p') && e1.ended && !e2.ended && ev.count('a') === 2 && ev.total === 2 && ev.groupCount('p') === 2);
+  e1.emit('close');
+  check('밀려난 연결의 늦은 닫힘 신호로 수가 틀어지지 않는다', ev.count('a') === 2 && ev.total === 2 && ev.groupCount('p') === 2);
+  clock += 20_000;
+  check('가장 오래된 것부터 차례로 밀려난다', ev.enter('a', mk(), e4, 'p') && e2.ended && !e3.ended && ev.count('a') === 2);
+  ev.enter('b', mk(), mk(), 'p'); ev.enter('c', mk(), mk(), 'p');
+  clock += 20_000;
+  check('상대 상한이 찬 상태에서도 같은 상대의 오래된 연결과 맞바꾸는 것은 된다', ev.groupCount('p') === 4 && ev.enter('a', mk(), mk(), 'p') && ev.groupCount('p') === 4 && ev.total === 4);
+  check('맞바꿔도 남의 상대 상한은 넘지 못한다', (() => { const x = createStreamSlots({ maxTotal: 9, maxPerKey: 1, maxPerGroup: 1, ttlMs: 60_000, evictAfterMs: 0, now: () => clock }); const o = mk(); x.enter('a', mk(), o, 'p1'); x.enter('z', mk(), mk(), 'p2'); return x.enter('a', mk(), mk(), 'p2') === false && !o.ended && x.total === 2; })());
+  check('기본값은 밀어내지 않는다(기존 동작 유지)', (() => { const x = createStreamSlots({ maxTotal: 9, maxPerKey: 1, ttlMs: 60_000 }); const o = mk(); x.enter('a', mk(), o); return x.enter('a', mk(), mk()) === false && !o.ended; })());
+  check('서버가 닫힘 신호 없는 연결을 맞바꾸도록 설정했다', /maxPerKey: 12, evictAfterMs: 15_000/.test(src));
   check('서버가 실시간 연결에 상대 주소 상한을 건다', /streamSlots\.enter\(clientIp\(req\), req, res, clientOf\(req\)\.peer\)/.test(src) && /maxPerGroup:/.test(src));
 }
 console.log(`${pass} passed, ${fail} failed`);

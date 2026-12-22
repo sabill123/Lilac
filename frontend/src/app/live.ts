@@ -32,6 +32,8 @@ export const onLiveStatus = (fn: () => void) => { statusListeners.add(fn); retur
 const tell = () => statusListeners.forEach((fn) => { try { fn(); } catch (e) { console.error('Live status listener failed', e); } });
 
 let es: EventSource | null = null;
+let retryTimer = 0;
+let retryCount = 0;
 export function startLive() {
   if (es || typeof EventSource === 'undefined') return;
   es = new EventSource('/api/live/stream');
@@ -53,9 +55,18 @@ export function startLive() {
     tell();
     listeners.forEach((fn) => { try { fn(u); } catch (e) { console.error('Live update listener failed', e); } });
   });
-  // EventSource는 끊기면 스스로 다시 붙는다(retry 5s). 상태 표시만 바꾼다
-  es.onerror = () => { live.connected = false; tell(); };
-  es.onopen = () => { live.connected = true; tell(); };
+  /* 연결이 끊기면 EventSource가 스스로 다시 붙는다(retry 5s).
+     다만 서버가 거절(503 등)하면 브라우저는 다시 시도하지 않고 닫아 버린다. 그때는 간격을 늘려 가며(10초 → 최대 5분) 직접 다시 연다 */
+  const mine = es;
+  es.onerror = () => {
+    live.connected = false; tell();
+    if (es === mine && mine.readyState === EventSource.CLOSED) {
+      es = null;
+      clearTimeout(retryTimer);
+      retryTimer = window.setTimeout(startLive, Math.min(10_000 * 2 ** retryCount++, 300_000));
+    }
+  };
+  es.onopen = () => { retryCount = 0; live.connected = true; tell(); };
 }
 
 /* 사용자가 조작 중인지 */

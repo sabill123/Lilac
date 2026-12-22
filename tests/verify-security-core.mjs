@@ -156,10 +156,11 @@ try {
     assert.ok(st.slice(30).every((x) => x === 429));
   });
 
-  await check('SSE capped at 8 concurrent streams per IP', async () => {
+  /* 13번째는 바로 거절된다. 15초 넘은 연결과 맞바꾸는 동작은 verify-traffic-guard 가 시계를 돌려 가며 본다 */
+  await check('SSE capped at 12 concurrent streams per IP', async () => {
     const open = [];
     try {
-      for (let i = 0; i < 8; i++) { const r = await fetch(`http://127.0.0.1:${s1.port}/api/live/stream`, { headers: { 'X-Forwarded-For': '198.51.100.30' } }); assert.equal(r.status, 200); open.push(r); }
+      for (let i = 0; i < 12; i++) { const r = await fetch(`http://127.0.0.1:${s1.port}/api/live/stream`, { headers: { 'X-Forwarded-For': '198.51.100.30' } }); assert.equal(r.status, 200); open.push(r); }
       const fourth = await fetch(`http://127.0.0.1:${s1.port}/api/live/stream`, { headers: { 'X-Forwarded-For': '198.51.100.30' } });
       assert.equal(fourth.status, 503); await fourth.text();
       const other = await fetch(`http://127.0.0.1:${s1.port}/api/live/stream`, { headers: { 'X-Forwarded-For': '198.51.100.31' } });
