@@ -810,7 +810,7 @@ check('비교할 판매처가 없으면 정가 안내를 띄우지 않는다', (
 check('동기화가 변경 이력을 남긴다', () => {
   assert.match(be, /updateJson\('sync-log'/, '동기화 이력을 저장하지 않는다');
   assert.match(be, /SYNC_RUNNING/, '동시 실행을 막지 않는다');
-  assert.match(be, /scheduleBackground\(\(\) => runReleaseSync\('interval'\), SYNC_INTERVAL_MS, true\)/, '주기 실행이 없다');
+  assert.match(be, /scheduleBackground\(\(\) => (?:batch\('\w+', \(\) => )?runReleaseSync\('interval'\)\)?, SYNC_INTERVAL_MS, true\)/, '주기 실행이 없다');
 });
 
 check('지어낸 공연 일정을 만드는 코드가 없다', () => {
@@ -883,11 +883,11 @@ check('차트와 환율이 자동으로 갱신된다', () => {
      표기와 실제가 달랐고, 환율은 실제와 1.6% 어긋나 있었다. */
   const be = codeOf('backend/server.mjs');
   assert.match(be, /scheduleBackground\(\(\) => refreshFx\('interval'\), FX_INTERVAL_MS, true\)/, '환율 주기 갱신이 없다');
-  assert.match(be, /scheduleBackground\(\(\) => runChartCollect\('interval'\), CHART_INTERVAL_MS, true\)/, '차트 주기 갱신이 없다');
+  assert.match(be, /scheduleBackground\(\(\) => (?:batch\('\w+', \(\) => )?runChartCollect\('interval'\)\)?, CHART_INTERVAL_MS, true\)/, '차트 주기 갱신이 없다');
   /* 로스터도 자동으로 늘어야 한다.
      44팀에 묶여 있던 건 상한 탓만이 아니라 레이트리밋에 걸린 팀이
      매번 조용히 빠졌기 때문이다. 이제 보류로 남고 주기 실행이 다시 시도한다. */
-  assert.match(be, /scheduleBackground\(\(\) => runRosterCollect\('interval'\), ROSTER_INTERVAL_MS, true\)/, '로스터 주기 갱신이 없다');
+  assert.match(be, /scheduleBackground\(\(\) => (?:batch\('\w+', \(\) => )?runRosterCollect\('interval'\)\)?, ROSTER_INTERVAL_MS, true\)/, '로스터 주기 갱신이 없다');
   const ca2 = codeOf('backend/collect-artists.mjs');
   assert.match(ca2, /export \{ main as collectArtists \}/, '로스터 수집기를 내보내지 않는다');
   assert.match(be, /refreshFx\('boot'\)/, '기동 시 환율을 확인하지 않는다');
@@ -1044,7 +1044,7 @@ check('곡 카탈로그가 아티스트 ID 로 저장돼 있다', () => {
   for (const a of arts.slice(0, 20)) assert.ok(a.tracks.every((t) => t.id && t.title), `${a.name} 트랙에 id/title 이 없다`);
 
   const be = codeOf('backend/server.mjs');
-  assert.match(be, /scheduleBackground\(\(\) => runCatalogSync\('interval'\), CATALOG_INTERVAL_MS, true\)/, '카탈로그 주기 동기화가 없다');
+  assert.match(be, /scheduleBackground\(\(\) => (?:batch\('\w+', \(\) => )?runCatalogSync\('interval'\)\)?, CATALOG_INTERVAL_MS, true\)/, '카탈로그 주기 동기화가 없다');
   assert.match(be, /acquireSyncLock\(DB_DIR, 'catalog-sync'/, '카탈로그 동기화에 락이 없다');
   // 화면이 저장본을 먼저 쓴다
   assert.match(read('frontend/src/pages.ts'), /\/api\/artist\/\$\{a\.id\}\/tracks/, '아티스트 페이지가 저장 카탈로그를 쓰지 않는다');

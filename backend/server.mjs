@@ -35,7 +35,7 @@ import { fetchText as fetchPublicText } from './lib/live/http.mjs';
 import { createPersistence } from './lib/persist.mjs';
 import { flushAllKv } from './lib/live/cache.mjs';
 import { cp, access } from 'node:fs/promises';
-import { isIPv6 } from 'node:net';
+import { resolveClient, createShapeLog } from './lib/client-ip.mjs';
 import { serverTimeHandler } from './lib/server-time.mjs';
 
 const DB_DIR = process.env.LILAC_DB_DIR ? path.resolve(process.env.LILAC_DB_DIR) : path.join(__dirname, '..', 'db');
@@ -94,24 +94,18 @@ app.use((_req, res, next) => {
 app.disable('x-powered-by');
 /* 프록시 뒤(Vercel → Render)에서는 실제 방문자 IP가 X-Forwarded-For에 있다. 믿을 프록시 홉 수만큼만 */
 if (process.env.LILAC_TRUST_PROXY) app.set('trust proxy', Number(process.env.LILAC_TRUST_PROXY) || process.env.LILAC_TRUST_PROXY);
-/* ---------- 요청자 식별 ----------
-   IPv6 사용자는 /64 블록 하나를 통째로 갖는 경우가 많다. 주소 하나씩 세면 한 사람이 2^64개 키를 만든다.
-   그래서 IPv6는 /64 접두사로 묶어서 센다. IPv4-mapped 주소는 IPv4로 본다. */
-function v6Prefix64(ip) {
-  const bare = ip.split('%')[0];
-  const [head, tail = ''] = bare.split('::');
-  const h = head ? head.split(':') : [];
-  const t = bare.includes('::') && tail ? tail.split(':') : [];
-  const groups = bare.includes('::') ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t] : h;
-  return groups.slice(0, 4).map((g) => (parseInt(g || '0', 16) || 0).toString(16)).join(':') + '::/64';
+/* ---------- 요청자 식별 ---------- (판별 규칙은 lib/client-ip.mjs)
+   ip = 방문자, peer = 꾸밀 수 없는 상대 주소(직접 오면 방문자, Vercel 을 거치면 Vercel 서버) */
+const EDGE_CF = !!(process.env.RENDER || process.env.LILAC_EDGE === 'cloudflare');
+const shapeLog = createShapeLog();
+function clientOf(req) {
+  if (req._lilacClient) return req._lilacClient;
+  const c = resolveClient(req.headers, req.ip || req.socket?.remoteAddress || 'unknown', EDGE_CF);
+  req._lilacClient = c; shapeLog.note(req.headers, c.via);
+  return c;
 }
-function clientIp(req) {
-  const ip = String(req.ip || req.socket?.remoteAddress || 'unknown');
-  const mapped = ip.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i);
-  if (mapped) return mapped[1];
-  if (isIPv6(ip.split('%')[0])) return v6Prefix64(ip);
-  return ip.slice(0, 64);
-}
+const clientIp = (req) => clientOf(req).ip;
+if (EDGE_CF) { const out = () => { const s = shapeLog.take(); if (s) console.log('[client-ip]', s); }; setTimeout(out, 120_000).unref(); setInterval(out, 10 * 60_000).unref(); }
 const LOOPBACK_RE = /^(::1|::ffff:127\.0\.0\.1|127\.0\.0\.1)$/;
 /* 고정 길이 창(window) 카운터. 키 수에 상한을 두고, 넘치면 만료된 것부터, 그래도 넘치면 가장 오래된 것부터 지운다. */
 function makeWindowLimiter({ windowMs, max, cap = 20000 }) {
@@ -200,6 +194,8 @@ const ROUTE_LIMITS = [
   [/^\/api\/ai\//, 60_000, 20],
 ].map(([re, windowMs, max]) => ({ re, lim: makeWindowLimiter({ windowMs, max }) }));
 const apiLimiter = makeWindowLimiter({ windowMs: 60_000, max: Number(process.env.LILAC_API_RATE_PER_MIN) || 240 });
+/* 방문자 주소를 꾸며 가며 한 곳에서 몰아치는 요청을 막는 느슨한 상한. Vercel 서버 한 대를 여러 방문자가 함께 쓰므로 넉넉하게 둔다 */
+const peerLimiter = makeWindowLimiter({ windowMs: 60_000, max: Number(process.env.LILAC_PEER_RATE_PER_MIN) || 6000 });
 const mediaLimiter = makeWindowLimiter({ windowMs: 60_000, max: 600 });
 const outboundLimiter = makeWindowLimiter({ windowMs: 60_000, max: Number(process.env.LILAC_OUTBOUND_RATE_PER_MIN) || 60 });
 const OUTBOUND_CONCURRENCY = Number(process.env.LILAC_OUTBOUND_CONCURRENCY) || 6;
@@ -230,6 +226,7 @@ app.use(async (req, res, next) => {
   const ip = clientIp(req);
   for (const { re, lim } of ROUTE_LIMITS) if (re.test(p)) { const w = lim.hit(ip); if (w) return tooMany(res, w); }
   if (p === '/api/health' || p === '/api/live/stream' || relaxedLocal(req)) return next();
+  { const c = clientOf(req); if (c.peer !== c.ip) { const wp = peerLimiter.hit(c.peer); if (wp) return tooMany(res, wp); } }
   const media = p === '/api/live/img' || p.startsWith('/api/community/img/');
   const w = (media ? mediaLimiter : apiLimiter).hit(ip);
   if (w) return tooMany(res, w);
@@ -1582,6 +1579,7 @@ const publicUser = (u) => u && ({
 
 /* 가입: IP당 1시간 5계정, 전체 1시간 100계정 (만든 계정 수 기준) */
 const signupPerIp = makeWindowLimiter({ windowMs: 60 * 60_000, max: 5 });
+const signupPerPeer = makeWindowLimiter({ windowMs: 60 * 60_000, max: 60 });
 const signupGlobal = makeWindowLimiter({ windowMs: 60 * 60_000, max: Number(process.env.LILAC_SIGNUP_GLOBAL_PER_HOUR) || 100, cap: 1 });
 app.post('/api/auth/signup', async (req, res) => {
   const { password } = req.body || {};
@@ -1599,7 +1597,8 @@ app.post('/api/auth/signup', async (req, res) => {
     return res.status(400).json({ error: '비밀번호는 8자 이상이어야 합니다', code: 'WEAK_PASSWORD' });
   }
   const ip = clientIp(req);
-  const wait = Math.max(signupPerIp.check(ip), signupGlobal.check('all'));
+  const peer = clientOf(req).peer;
+  const wait = Math.max(signupPerIp.check(ip), peer !== ip ? signupPerPeer.check(peer) : 0, signupGlobal.check('all'));
   if (wait) return tooMany(res, wait, '가입 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요');
   // 느린 해시는 잠금 밖에서 — 가입 하나가 다른 가입·로그인 변경을 줄 세우지 않게
   const pw = await hashPassword(password);
@@ -1617,7 +1616,7 @@ app.post('/api/auth/signup', async (req, res) => {
   };
   users.push(user);
   await writeJson('users', users);
-  signupPerIp.add(ip); signupGlobal.add('all');
+  signupPerIp.add(ip); if (peer !== ip) signupPerPeer.add(peer); signupGlobal.add('all');
   const token = await issueSession(user.id);
   void metrics.count('signups');
   res.json({ token, user: publicUser(user) });

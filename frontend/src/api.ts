@@ -80,6 +80,20 @@ export const setToken = (t: string | null) => {
 };
 
 /** 서버가 주는 오류 코드까지 붙여 던진다 — 화면이 상황별로 다르게 반응할 수 있게 */
+/* 서버는 한국어 문구와 code 를 준다. 일본어 화면에서는 같은 뜻의 일본어로 바꾸고, 모르는 문구는 상태에 맞는 일반 안내로 바꾼다 */
+const SERVER_JA: Record<string, string> = {"로그인이 필요합니다": "ログインが必要です", "없는 글입니다": "投稿が見つかりません", "없는 갤러리입니다": "掲示板が見つかりません", "없는 항목입니다": "項目が見つかりません", "댓글을 너무 빨리 쓰고 있습니다": "コメントの間隔が短すぎます。少し待ってからお試しください", "없는 댓글입니다": "コメントが見つかりません", "본인 댓글만 삭제할 수 있습니다": "自分のコメントのみ削除できます", "제목을 입력해 주세요": "タイトルを入力してください", "답글을 달 댓글이 없습니다": "返信先のコメントが見つかりません", "본문이 너무 깁니다": "本文が長すぎます", "댓글을 입력해 주세요": "コメントを入力してください", "내용을 입력해 주세요": "内容を入力してください", "오늘은 더 신고할 수 없습니다": "本日はこれ以上通報できません", "너무 빨리 누르고 있습니다": "操作の間隔が短すぎます。少し待ってからお試しください", "글은 20초에 한 번 쓸 수 있습니다": "投稿は20秒に1回までです。少し待ってからもう一度押してください", "이미 반대쪽을 눌렀습니다. 먼저 취소해 주세요": "すでに反対の評価をしています。先に取り消してください", "삭제되었거나 없는 글입니다": "削除されたか、存在しない投稿です", "내 글에서 찾지 못했습니다": "自分の投稿から見つかりませんでした", "본인 글만 삭제할 수 있습니다": "自分の投稿のみ削除できます", "본인 글만 고칠 수 있습니다": "自分の投稿のみ編集できます", "가입 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요": "登録のリクエストが集中しています。しばらくしてからもう一度お試しください", "요청이 너무 많습니다": "リクエストが多すぎます。しばらくしてからもう一度お試しください", "잠시 후 다시 시도해 주세요": "しばらくしてからもう一度お試しください", "접속이 많아 잠시 후 다시 시도해 주세요": "アクセスが集中しています。しばらくしてからもう一度お試しください", "올리는 글이 많아 잠시 후 다시 시도해 주세요": "投稿が集中しています。しばらくしてからもう一度お試しください", "실시간 연결이 너무 많습니다": "同時接続が多すぎます"};
+export function localizeServerError(message: string, status: number, code?: string): string {
+  if (typeof document === 'undefined' || document.documentElement?.lang !== 'ja') return message;
+  const hit = SERVER_JA[message.replace(/[.。]$/, '')];
+  if (hit) return hit + '。';
+  if (!/[\uac00-\ud7a3]/.test(message)) return message;
+  if (status === 429 || code === 'RATE_LIMITED' || code === 'TOO_FAST') return '操作が続いています。しばらくしてからもう一度お試しください。';
+  if (status === 401) return 'ログインが必要です。';
+  if (status === 403) return 'この操作はできません。';
+  if (status === 404) return '見つかりませんでした。';
+  if (status >= 500) return '一時的に処理できません。しばらくしてからもう一度お試しください。';
+  return '入力内容をご確認ください。';
+}
 export class ApiError extends Error {
   status: number;
   code?: string;
@@ -126,7 +140,7 @@ export const api = async (path: string, init?: RequestInit) => {
         document.dispatchEvent(new CustomEvent('lilac:auth-required', { detail: { path } }));
       }
     }
-    throw new ApiError(j.error || `HTTP ${r.status}`, r.status, j.code);
+    throw new ApiError(localizeServerError(j.error || `HTTP ${r.status}`, r.status, j.code), r.status, j.code);
   }
   return j;
 };

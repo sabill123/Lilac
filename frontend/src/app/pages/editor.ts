@@ -100,8 +100,8 @@ export function mountEditor(host: HTMLElement, o: EditorOpts) {
     <div class="ed-bar"><span class="ed-status" aria-live="polite"></span><span class="ed-count"></span><span class="sp"></span>
       ${o.post ? '' : `<label class="switch"><input type="checkbox" name="anon"><span class="switch-ui" aria-hidden="true"></span>${L('익명', '匿名')}</label>`}
       <button type="button" class="btn btn-line" data-preview aria-pressed="false">${L('미리보기', 'プレビュー')}</button>
-      <button class="btn btn-solid" data-send>${o.post ? L('고친 글 저장', '変更を保存') : L('등록', '投稿')}</button></div>
-    <p class="form-err" role="alert"></p>
+      <button class="btn btn-solid" data-send>${o.post ? L('고친 글 저장', '変更を保存') : L('등록', '投稿')}</button>
+      <p class="form-err" role="alert"></p></div>
   </form>`;
   const form = host.querySelector<HTMLFormElement>('.ed')!;
   const q = <T extends HTMLElement>(s: string) => form.querySelector<T>(s)!;
@@ -153,7 +153,11 @@ export function mountEditor(host: HTMLElement, o: EditorOpts) {
   }
 
   /* ---------- 서식 ---------- */
-  const exec = (cmd: string, val?: string) => { body.focus(); document.execCommand(cmd, false, val); };
+  /* 사진처럼 글자를 넣을 수 없는 곳을 누른 뒤에는 커서가 본문 밖에 있다. 그대로 두면 서식 버튼과 입력이 아무 데도 들어가지 않는다 */
+  const caretOk = () => { const s = getSelection(); const n = s && s.rangeCount ? s.anchorNode : null; if (!n || !body.contains(n)) return false; const el = n.nodeType === 1 ? (n as HTMLElement) : n.parentElement; return !!el && el.isContentEditable; };
+  const lineAfter = (ref: Element | null) => { const next = ref ? ref.nextElementSibling : null; if (ref && next && /^(P|H2|H3|BLOCKQUOTE)$/.test(next.tagName)) return next as HTMLElement; const p = document.createElement('p'); p.innerHTML = '<br>'; if (ref) ref.after(p); else body.append(p); return p; };
+  const ensureCaret = () => { if (caretOk()) return; body.focus(); if (saved && body.contains(saved.startContainer)) { const s = getSelection()!; s.removeAllRanges(); s.addRange(saved); if (caretOk()) return; } const last = body.lastElementChild; caretIn(last && /^(P|H2|H3|BLOCKQUOTE|UL|OL)$/.test(last.tagName) ? (last as HTMLElement) : lineAfter(last), true); };
+  const exec = (cmd: string, val?: string) => { body.focus(); ensureCaret(); document.execCommand(cmd, false, val); };
   const keep = () => { const s = getSelection(); if (s && s.rangeCount && body.contains(s.anchorNode)) saved = s.getRangeAt(0).cloneRange(); };
   const back = () => { if (!saved) { body.focus(); return; } const s = getSelection()!; s.removeAllRanges(); s.addRange(saved); };
   const inTag = (tag: string) => { let n: Node | null = getSelection()?.anchorNode || null; while (n && n !== body) { if ((n as HTMLElement).tagName === tag) return n as HTMLElement; n = n.parentNode; } return null; };
@@ -209,7 +213,14 @@ export function mountEditor(host: HTMLElement, o: EditorOpts) {
     if (txt) document.execCommand('insertText', false, txt);
   });
   body.addEventListener('drop', (e) => { const imgs = Array.from(e.dataTransfer?.files || []).filter((f) => f.type.startsWith('image/')); if (imgs.length) { e.preventDefault(); void addFiles(imgs); } });
-  body.addEventListener('click', (e) => { const rm = (e.target as HTMLElement).closest('[data-rm]'); if (!rm) return; const f = rm.closest<HTMLElement>('figure')!; pics.delete(f.dataset.pic || ''); f.remove(); changed(); });
+  body.addEventListener('click', (e) => {
+    const t = e.target as HTMLElement; const rm = t.closest('[data-rm]');
+    if (rm) { const f = rm.closest<HTMLElement>('figure')!; pics.delete(f.dataset.pic || ''); f.remove(); changed(); return; }
+    /* 사진을 누르면 그 아래 줄에서 이어 쓴다 */
+    const fig = t.closest<HTMLElement>('figure[data-pic]');
+    if (fig && !t.closest('figcaption')) { body.focus(); caretIn(lineAfter(fig), false); }
+  });
+  body.addEventListener('keydown', (e) => { if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.isComposing && !caretOk()) ensureCaret(); });
   body.addEventListener('keydown', (e) => {
     const t = e.target as HTMLElement;
     if (e.key === 'Enter' && inTag('FIGCAPTION')) { e.preventDefault(); return; }
@@ -493,7 +504,7 @@ export function mountEditor(host: HTMLElement, o: EditorOpts) {
     const btn = q<HTMLButtonElement>('[data-send]'), label = btn.textContent;
     sending = true; btn.disabled = true; btn.textContent = L('보내는 중', '送信中');
     const payload = { fmt: 2, head, title: title.value.trim(), body: (o.prefix || '') + text, anon: !!field('anon')?.checked, tags: tagsOf(), series: field('series').value.trim(), meta: { region: field('region').value, checked: field('checked').value, source: src }, images, keep: old.map((f) => (pics.get(f.dataset.pic!) as Extract<Entry, { kind: 'old' }>).src) };
-    const res = await api(`/api/community/b/${encodeURIComponent(o.boardId)}${o.post ? `/${o.post.no}` : ''}`, { method: o.post ? 'PUT' : 'POST', body: JSON.stringify(payload) }).catch((x) => { err.textContent = (x as Error).message; return null; });
+    const res = await api(`/api/community/b/${encodeURIComponent(o.boardId)}${o.post ? `/${o.post.no}` : ''}`, { method: o.post ? 'PUT' : 'POST', body: JSON.stringify(payload) }).catch((x) => { err.textContent = (x as Error).message; err.scrollIntoView({ block: 'nearest' }); return null; });
     sending = false; btn.disabled = false; btn.textContent = label;
     if (!res?.no) return;
     clearTimeout(timer); dirty = false;

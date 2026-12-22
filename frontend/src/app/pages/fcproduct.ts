@@ -1,4 +1,4 @@
-import {guide,absent,caveat} from '../membership/guides';
+import {guide,absent,caveat, mainIndex} from '../membership/guides';
 import {cover,matchGuide,region,receipt,guideBody,provenance,sourceLinks} from '../membership/desk';
 import {ticketNow} from '../ui';
 import {related} from '../pilot/common';
@@ -30,7 +30,7 @@ type Facts = FcFacts & { residence?: Residence | null; overseasJoin?: string | n
 interface Profile { id: string | null; name: string; names: string[]; origin: string; photo: { picture?: string } | null; artwork: string | null; fanclub: (Fanclub & { cache?: FanclubCache | null }) | null }
 
 const KO = {
-  crumbs: '팬클럽', official: '공식 팬클럽', residence: '거주지', course: '코스', ovs: '해외 (한국 등)', jp: '일본',
+  crumbs: '팬클럽', official: '공식 팬클럽', residence: '거주지', resQ: '어디에 사시나요? 사는 곳에 따라 코스와 금액이 다릅니다.', course: '코스', ovs: '해외 (한국 등)', jp: '일본',
   annual: '연회비', annualShip: '연회비 · 특전 우편 발송', annualNoShip: '연회비 · 특전 발송 없음', monthly: '월회비', free: '무료 회원',
   perYear: '/ 1년', perMonth: '/ 1개월', seePage: '가입 페이지 기준', period: '회원 기간', pay: '결제', renew: '자동 갱신', renewYes: '신용카드 결제는 자동 갱신',
   lang: '가입 화면', langKo: '한국어 지원(자동 번역)', langJa: '일본어', windows: '선행 접수', windowsN: '마감 전 {n}건', windowsNone: '자동 확인 불가 · 공지 참조',
@@ -52,7 +52,7 @@ const KO = {
   wvPay: 'JAPAN 샵: 신용카드·일본 편의점·PayPay 등 / GLOBAL 샵: 국내 카드·간편결제 (Weverse 고객센터)',
 };
 const JA: typeof KO = {
-  crumbs: 'ファンクラブ', official: '公式ファンクラブ', residence: 'お住まい', course: 'コース', ovs: '日本以外', jp: '日本',
+  crumbs: 'ファンクラブ', official: '公式ファンクラブ', residence: 'お住まい', resQ: 'お住まいはどちらですか？ コースと金額が変わります。', course: 'コース', ovs: '日本以外', jp: '日本',
   annual: '年会費', annualShip: '年会費・特典発送あり', annualNoShip: '年会費・特典発送なし', monthly: '月会費', free: '無料会員',
   perYear: '/ 1年', perMonth: '/ 1か月', seePage: '入会ページ参照', period: '会員期間', pay: '支払い', renew: '自動継続', renewYes: 'クレジットカードは自動継続',
   lang: '入会ページ', langKo: '韓国語あり', langJa: '日本語', windows: '先行受付', windowsN: '締切前 {n}件', windowsNone: '自動確認不可・公式参照',
@@ -159,7 +159,7 @@ export async function renderFanclubProduct(root: HTMLElement, alive: () => boole
   };
   const hasRes = g?!!g.ovs:!!(res && res.jp);
   let side: 'ovs' | 'jp' = g?region(g):ja && state.edition === 'jp' && hasRes ? 'jp' : 'ovs';
-  let sel = 0;
+  let sel = g ? mainIndex(g[side] || g.jp) : 0;
   const amtText = (a: Amt | null, free = false) => (free ? L.free : a ? (a.cur === 'USD' ? `${a.v} USD` : money(a.v, 'JPY')) : L.seePage);
 
   const at=ticketNow();
@@ -233,7 +233,7 @@ export async function renderFanclubProduct(root: HTMLElement, alive: () => boole
         ${unavailable?'<p class="me-offline">'+(ja?'自動取得できないため、確認日付きの案内を表示しています。':'자동 조회가 되지 않아 확인 날짜가 있는 안내를 표시합니다.')+'</p>':''}
         ${g?'':fanclubCacheNotice(fc.cache)+'<ul class="pdp-flags">'+flags+'</ul>'}
         <div class="pdp-opts">
-          ${hasRes ? `<div class="pdp-opt"><p class="pdp-opt-h">${esc(L.residence)}</p><div class="pdp-seg" role="radiogroup" aria-label="${esc(L.residence)}">${(['ovs', 'jp'] as const).map((s) => `<button type="button" role="radio" data-side="${s}" tabindex="${s === side ? 0 : -1}" aria-checked="${s === side}">${esc(s === 'ovs' ? L.ovs : L.jp)}</button>`).join('')}</div></div>` : ''}
+          ${hasRes ? `<div class="pdp-opt"><p class="pdp-opt-h pdp-opt-q">${esc(L.resQ)}</p><div class="pdp-seg" role="radiogroup" aria-label="${esc(L.residence)}">${(['ovs', 'jp'] as const).map((s) => `<button type="button" role="radio" data-side="${s}" tabindex="${s === side ? 0 : -1}" aria-checked="${s === side}">${esc(s === 'ovs' ? L.ovs : L.jp)}</button>`).join('')}</div></div>` : ''}
           <div class="pdp-opt"><p class="pdp-opt-h">${esc(L.course)}</p><div class="pdp-courses" id="pdpCourses" role="radiogroup" aria-label="${esc(L.course)}"></div></div>
         </div>
         <div class="pdp-price" aria-live="polite" aria-atomic="true"><b id="pdpPrice"></b><span id="pdpPer"></span><small id="pdpKrw"></small></div>
@@ -314,7 +314,7 @@ export async function renderFanclubProduct(root: HTMLElement, alive: () => boole
   paint();
   root.querySelectorAll<HTMLButtonElement>('[data-side]').forEach((b) => b.addEventListener('click', () => {
     side = b.dataset.side as 'ovs' | 'jp';
-    sel = 0;
+    sel = g ? mainIndex(g[side] || g.jp) : 0;
     root.querySelectorAll<HTMLButtonElement>('[data-side]').forEach((x) => { x.setAttribute('aria-checked', String(x === b)); x.tabIndex = x === b ? 0 : -1; });
     paint();
   }));

@@ -70,6 +70,8 @@
 .ed-meta input:focus-visible, .ed-meta select:focus-visible, .ed-link input:focus-visible { outline: 2px solid var(--zn-ink); outline-offset: 1px; }
 .ed-bar { position: sticky; bottom: calc(var(--ed-bottom, 0px) + 8px); z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 10px 12px 10px 16px; border-radius: 16px; background: rgb(255 254 251 / .94); backdrop-filter: blur(14px); box-shadow: 0 -1px 0 var(--zn-rule), 0 -14px 36px -28px rgb(23 21 26 / .6); }
 .ed-bar .sp { flex: 1; }
+.ed-bar .form-err { flex: 1 1 100%; order: -1; margin: 0; min-height: 0; font-size: 13.5px; line-height: 1.5; }
+.ed-bar .form-err:empty { display: none; }
 .ed-status, .ed-count { font-size: 12.5px; color: var(--zn-ink-3); font-variant-numeric: tabular-nums; }
 .ed-count.is-over { color: #b3261e; font-weight: 700; }
 .ed-draft { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 14px 16px; border-radius: 14px; background: var(--zn-mark); font-size: 14.5px; }

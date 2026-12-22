@@ -1,0 +1,34 @@
+/* 요청자 IP 판별 — Render(Cloudflare) 직접 접속과 Vercel 경유를 구분하는지 */
+import { resolveClient, normIp, createShapeLog } from '../backend/lib/client-ip.mjs';
+let pass = 0, fail = 0;
+const check = (name, ok) => { if (ok) pass++; else { fail++; console.log('  FAIL', name); } };
+const V = '76.76.21.9', A = '203.0.113.7', B = '198.51.100.20', CF = '172.70.1.1';
+
+let r = resolveClient({ 'x-forwarded-for': `${A}, ${V}, ${CF}`, 'cf-connecting-ip': V, 'x-vercel-id': 'icn1::abc' }, CF, true);
+check('Vercel 경유: 방문자 주소로 센다', r.ip === A && r.peer === V && r.via === 'vercel');
+r = resolveClient({ 'x-forwarded-for': `${A}, ${V}`, 'cf-connecting-ip': V, 'x-vercel-id': 'icn1::abc' }, '10.0.0.1', true);
+check('중간 장비 수가 달라도 같은 방문자', r.ip === A && r.peer === V);
+const r2 = resolveClient({ 'x-forwarded-for': `${B}, ${V}, ${CF}`, 'cf-connecting-ip': V, 'x-vercel-id': 'icn1::def' }, CF, true);
+check('같은 Vercel 서버를 거친 다른 방문자는 서로 다른 주소', r2.ip === B && r2.ip !== r.ip && r2.peer === r.peer);
+r = resolveClient({ 'x-forwarded-for': `${A}, ${V}, ${CF}`, 'cf-connecting-ip': V, 'x-vercel-forwarded-for': A }, CF, true);
+check('x-vercel-* 헤더가 무엇이든 Vercel 경유로 본다', r.ip === A && r.via === 'vercel');
+r = resolveClient({ 'x-forwarded-for': `${A}, ${CF}`, 'cf-connecting-ip': A }, CF, true);
+check('Render 직접 접속: Cloudflare 가 본 상대가 방문자', r.ip === A && r.peer === A && r.via === 'direct');
+r = resolveClient({ 'x-forwarded-for': `9.9.9.9, ${A}, ${CF}`, 'cf-connecting-ip': A }, CF, true);
+check('직접 접속에서 X-Forwarded-For 를 꾸며도 무시', r.ip === A);
+r = resolveClient({ 'x-forwarded-for': `9.9.9.9, ${A}, ${CF}`, 'cf-connecting-ip': A, 'x-vercel-id': 'fake' }, CF, true);
+check('Vercel 인 척 꾸미면 방문자 주소는 바뀌어도 상대 주소는 그대로', r.ip === '9.9.9.9' && r.peer === A);
+r = resolveClient({ 'x-forwarded-for': `not-an-ip, ${A}`, 'cf-connecting-ip': A, 'x-vercel-id': 'fake' }, CF, true);
+check('주소가 아닌 값은 쓰지 않는다', r.ip === A);
+r = resolveClient({ 'x-forwarded-for': A, 'cf-connecting-ip': 'garbage' }, '10.1.2.3', true);
+check('Cloudflare 헤더가 깨졌으면 기존 방식', r.ip === '10.1.2.3' && r.via === 'socket');
+r = resolveClient({ 'x-forwarded-for': `${A}`, 'cf-connecting-ip': B, 'x-vercel-id': 'x' }, '127.0.0.1', false);
+check('Cloudflare 뒤가 아니면 헤더를 믿지 않는다', r.ip === '127.0.0.1' && r.peer === '127.0.0.1');
+r = resolveClient({ 'x-forwarded-for': '2001:db8:1:2:aaaa:bbbb:cccc:dddd, 76.76.21.9', 'cf-connecting-ip': V, 'x-vercel-id': 'x' }, CF, true);
+check('IPv6 방문자는 /64 로 묶는다', r.ip === '2001:db8:1:2::/64');
+check('IPv4-mapped 주소는 IPv4', normIp('::ffff:1.2.3.4') === '1.2.3.4');
+const log = createShapeLog(); log.note({ 'x-forwarded-for': `${A}, ${V}, ${CF}`, 'cf-connecting-ip': V, 'x-vercel-id': 'x' }, 'vercel'); log.note({ 'x-forwarded-for': `${A}, ${V}, ${CF}`, 'cf-connecting-ip': V, 'x-vercel-id': 'x' }, 'vercel');
+const line = log.take();
+check('경로 기록에는 주소가 없다', line === 'vercel/xff3+cf+vercel:2' && !/\d+\.\d+\.\d+\.\d+/.test(line) && log.take() === '');
+console.log(`${pass}/${pass + fail} 통과`);
+process.exit(fail ? 1 : 0);

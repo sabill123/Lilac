@@ -1,8 +1,9 @@
 import { esc, icon, safeImage } from '../ui';
 import { safeExternal } from '../pages/_safety';
 import { getLocale } from '../i18n';
-import { guide, reviewDate } from './guides';
+import { guide, reviewDate, mainPlan, isJoinFee } from './guides';
 import type { Guide, Plan, Side, Text } from './guides';
+import { bill } from './bill';
 const l = (ko: string, ja: string) => (getLocale() === 'ja' ? ja : ko);
 const tr = (pair: Text) => l(...pair);
 export const stamp = (g?: Guide) => (g?.checked || reviewDate).replaceAll('-', '.');
@@ -70,13 +71,13 @@ export function shelf(rows: Row[]) {
     .map((x) => {
       const g = guide(x.artistId)!,
         side = region(g),
-        o = g[side]![0];
+        o = mainPlan(g[side]!);
       return `<a class="me-feature" data-band="${esc(x.artistId)}" href="#/fanclub/${encodeURIComponent(x.artistId)}">${cover(x.artistId, g.name, g.club, x.photo, true)}<div class="me-stub"><span>${outdated(g) ? l('지난 자료 · ', '前回確認分・') : ''}${side === 'ovs' ? l('일본 외 거주', '海外在住') : l('일본 거주', '日本在住')} · ${tr(o.title)}<strong>${o.price} <small>${tax(o)}</small></strong></span><b>${l('가입 방법', '入会方法')}${icon('i-go')}</b></div></a>`;
     })
     .join('')}</section>`;
 }
 export function amount(g: Guide) {
-  const o = g[region(g)]![0];
+  const o = mainPlan(g[region(g)]!);
   return `<b>${o.price}</b><span>${tr(o.title)} · ${tax(o)}</span>`;
 }
 export function joinUrl(g: Guide, side: Side, existing = false) {
@@ -124,8 +125,23 @@ export function guideBody(g: Guide, side: Side, o: Plan) {
     ] as Text[]);
   return `<p class="me-intro">${tr(g.intro)}</p><p class="me-choice">${overseas ? l('일본 외 거주', '日本国外') : l('일본 거주', '日本国内')} · ${tr(o.title)} · ${o.price} (${tax(o)})</p><ol class="me-path">${steps.map((x, i) => `<li><span>0${i + 1}</span><div>${tr(x)}${i === 0 ? out(g.entry, l('공식 입회 안내', '公式の入会案内')) : ''}${i === 1 && g.plus === 'mga' ? out(joinUrl(g, side), overseas ? l('일본 외 거주자 · 신규 입회', '日本国外・新規入会') : l('일본 거주자 · 신규 입회', '日本国内・新規入会')) : ''}${i === 1 && idChoice ? `<div>${out(joinUrl(g, side), l('ID 없음 · 신규', 'IDなし・新規'))}${out(joinUrl(g, side, true), l('ID 있음 · 로그인', 'IDあり・ログイン'))}</div>` : ''}</div></li>`).join('')}</ol>`;
 }
+/* 공식 문구에 「A + B」로 적힌 금액을 줄로 나눠 보여 준다. 합계가 공식에 없으면 더한 값임을 밝힌다 */
+function billHtml(o: Plan, plans: Plan[] = []) {
+  const join = plans.find(isJoinFee);
+  /* 입회금이 별도 줄로 적힌 팀: 연 단위 회비를 고르면 「입회금 + 회비」로 첫 결제를 보여 준다 */
+  const b = bill(o.price, [tr(o.note), tr(o.title)]) || (join && join !== o && !o.monthly && !isJoinFee(o) ? bill(`${tr(join.title).replace(/[（(].*$/, '')} ${join.price} + ${tr(o.title).replace(/[（(].*$/, '')} ${o.price}`, []) : null);
+  if (!b) return '';
+  return `<div class="me-bill"><b>${l('첫 결제 내역', '初回のお支払い内訳')}</b><ul>${b.lines.map((x) => `<li><span>${esc(x.label)}</span><em>${esc(x.amount)}</em></li>`).join('')}<li class="sum"><span>${b.stated ? l('합계', '合計') : l('합계 (더한 값)', '合計（計算値）')}</span><em>${esc(b.total)}</em></li></ul>${b.stated ? '' : `<small>${l('공식 페이지에는 항목별 금액만 적혀 있어 Lilac이 더했습니다. 결제 화면의 금액을 확인하세요.', '公式ページには項目ごとの金額のみ記載されているため、Lilacが合算しました。決済画面の金額をご確認ください。')}</small>`}</div>`;
+}
+/* 내역으로 옮긴 「A + B」 문장은 설명에서 한 번 더 읽히지 않게 뺀다 */
+function rest(o: Plan) {
+  const note = tr(o.note), b = bill(o.price, [note, tr(o.title)]);
+  if (!b) return note;
+  const m = note.match(/^[^。]*?[+＋][^。]*?(?:\.(?=\s|$)|。)\s*/);
+  return m && b.lines.every((x) => m[0].replace(/\s+/g, '').includes(x.amount)) ? note.slice(m[0].length) : note;
+}
 export function receipt(g: Guide, o: Plan, side: Side) {
   const entry = g.entry;
   const area = side === 'ovs' ? l('일본 외 거주자', '日本国外在住') : l('일본 거주자', '日本在住');
-  return `<div class="me-price-detail${o.conflict ? ' me-conflict' : ''}"><p>${outdated(g) ? l('이전 확인 금액 · 공식 사이트에서 재확인', '前回の金額・公式で要確認') + ' · ' : ''}${area} · ${tax(o)}${o.conflict ? ' · ' + l('공식 가격 불일치', '公式記載に相違あり') : ''}</p><strong>${tr(o.note)}</strong><dl><dt>${l('결제', '支払い')}</dt><dd>${tr(o.pay)}</dd><dt>${l('갱신', '継続')}</dt><dd>${tr(o.renew)}</dd></dl><div class="me-sources">${out(entry, l('회비 원문', '入会ページ'))}${g.source ? out(g.source, l('공식 FAQ·결제', '公式FAQ・決済')) : ''}${g.extra ? out(g.extra, l('가입 규정·절차', '規約・手続き')) : ''}<span>${l('자료 확인', '確認日')} ${stamp(g)}</span></div></div>`;
+  return `<div class="me-price-detail${o.conflict ? ' me-conflict' : ''}"><p>${outdated(g) ? l('이전 확인 금액 · 공식 사이트에서 재확인', '前回の金額・公式で要確認') + ' · ' : ''}${area} · ${tax(o)}${o.conflict ? ' · ' + l('공식 가격 불일치', '公式記載に相違あり') : ''}</p>${billHtml(o, g[side] || [])}${rest(o) ? `<strong>${rest(o)}</strong>` : ''}<dl><dt>${l('결제', '支払い')}</dt><dd>${tr(o.pay)}</dd><dt>${l('갱신', '継続')}</dt><dd>${tr(o.renew)}</dd></dl><div class="me-sources">${out(entry, l('회비 원문', '入会ページ'))}${g.source ? out(g.source, l('공식 FAQ·결제', '公式FAQ・決済')) : ''}${g.extra ? out(g.extra, l('가입 규정·절차', '規約・手続き')) : ''}<span>${l('자료 확인', '確認日')} ${stamp(g)}</span></div></div>`;
 }

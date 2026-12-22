@@ -957,3 +957,16 @@
 #page .me-shelf[hidden] {
   display: none;
 }
+
+/* 첫 결제 내역 — 영수증처럼 항목·금액을 한 줄씩 */
+#page .me-bill { margin: 14px 0 16px; padding: 14px 16px; border: 1px dashed rgb(23 21 26 / .22); border-radius: 12px; background: #fff; }
+#page .me-bill > b { display: block; margin-bottom: 8px; font-size: 13px; font-weight: 700; color: var(--muted, #6b6670); }
+#page .me-bill ul { margin: 0; padding: 0; list-style: none; }
+#page .me-bill li { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 6px 0; font-size: 15px; }
+#page .me-bill li span { min-width: 0; overflow-wrap: anywhere; }
+#page .me-bill li em { flex: none; font-style: normal; font-variant-numeric: tabular-nums; }
+#page .me-bill li.sum { margin-top: 6px; padding-top: 10px; border-top: 1px solid rgb(23 21 26 / .16); font-weight: 800; font-size: 17px; }
+#page .me-bill small { display: block; margin-top: 8px; font-size: 12.5px; line-height: 1.6; color: var(--muted, #6b6670); }
+
+/* 거주지 질문 — 고르기 전에 왜 묻는지 한 줄로 */
+#page .me-desk .pdp-opt-h.pdp-opt-q { display: block; margin: 0 0 10px; font-size: 14px; font-weight: 650; line-height: 1.5; color: #65596f; }

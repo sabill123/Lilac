@@ -36,6 +36,10 @@ export type Guide = {
   unknown?: [string, string][];
   platform?: string;
 };
+/* 입회금만 따로 적힌 줄은 대표 금액이 아니다(「성시경 1,100円」처럼 연회비로 읽힌다). 회비 줄을 대표로 쓴다 */
+export const isJoinFee = (p: Plan) => /^(입회금|入会金)/.test(p.title[0]) || /^入会金/.test(p.title[1]);
+export const mainIndex = (plans: Plan[]) => Math.max(0, plans.findIndex((p) => !isJoinFee(p)));
+export const mainPlan = (plans: Plan[]) => plans[mainIndex(plans)];
 export type Absent = { name: string; kind: 'none' | 'unsure' | 'closed'; reason: [string, string]; sources: string[]; checked: string; origin: string };
 /* 자동 조회로는 찾았지만 조사 결과 덧붙일 주의가 있는 팀 */
 export type Caveat = { text: [string, string]; sources: string[]; checked: string; club?: string };

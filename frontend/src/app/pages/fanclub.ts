@@ -1,4 +1,4 @@
-import {guide,reviewed} from '../membership/guides';
+import {guide,reviewed, mainPlan} from '../membership/guides';
 import {shelf,amount,matchGuide,stamp,outdated} from '../membership/desk';
 import {directory,findNotice} from '../pilot/common';
 import {ticketNow} from '../ui';
@@ -75,7 +75,7 @@ export async function renderFanclubPage(root: HTMLElement, alive: () => boolean)
   const plat = (x: FcRow) => platformOf({ platform: x.platform, entry: x.entry, home: (x as FcRow & { home?: string }).home });
   const ovsOf = (x: FcRow) => { if (x.cache?.lastError||x.cache?.state==='stale')return 'unknown'; if (plat(x) === 'familyclub') return 'no'; if (x.overseas && x.overseas !== 'unknown') return x.overseas; const k = platKey(x.platform, x.entry || ''); const v = k ? PLATFORM_KNOW[k]?.overseas?.v : null; return v === 'yes' || v === 'no' ? v : 'unknown'; };
   const cond = (x: FcRow) => {
-    const g=matchGuide(x);if(g)return '<b>'+esc(g[kr&&g.ovs?'ovs':'jp']![0].pay[+ja])+'</b>';
+    const g=matchGuide(x);if(g)return '<b>'+esc(mainPlan(g[kr&&g.ovs?'ovs':'jp']!).pay[+ja])+'</b>';
     if(x.cache?.lastError||x.cache?.state==='stale')return '<b>'+(ja?'入会条件を再確認':'가입 조건 재확인 필요')+'</b>';
     const o = ovsOf(x);
     const pays = x.residence?.overseas?.payments?.length ? payKo(x.residence.overseas.payments).join('·') : '';

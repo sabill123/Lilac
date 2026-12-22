@@ -25,7 +25,9 @@ async function open(locale, fallback=false){
 const selected=p=>p.locator('[data-cover-select]').inputValue();
 const waitIndex=(p,i)=>p.waitForFunction(n=>document.querySelector('[data-cover-select]').value===String(n),i);
 const flip=async(p,profile)=>{
-  await p.locator('.cover-disc').click();
+  /* 디스크는 계속 그려지는 캔버스라 자동화 도구의 「멈춤」 판정을 통과하지 못할 때가 있다. 사용자가 하듯 가운데를 실제로 누른다 */
+  const box=await p.locator('.cover-disc').boundingBox();assert.ok(box&&box.width>=44&&box.height>=44,'디스크 버튼이 보이지 않는다');
+  await p.mouse.click(box.x+box.width/2,box.y+box.height/2);
   await p.waitForFunction(b=>(document.querySelector('#coverView').dataset.coverKind==='profile')===b,profile);
 };
 async function sizes(p){

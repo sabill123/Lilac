@@ -68,7 +68,9 @@ ${links.length ? `<section><h2>${T.sources[j]}</h2><p class="src">${links.map((u
 <section><h2>${T.other[j]}</h2><p class="more">${others.map((o) => `<a href="${esc(pathOf(lang, o.id))}">${esc(o.g.name)}</a>`).join('')}<a href="${esc(pathOf(lang))}">${T.all[j]}</a></p></section>
 <p class="dis">${T.disclaimer[j]}</p></main><footer><a href="/">${T.home[j]}</a><a href="${esc(pathOf(lang))}">${T.kicker[j]}</a></footer></div>${BEACON}</body></html>`;
 }
-const firstPrice = (g) => (g.ovs?.[0] || g.jp?.[0])?.price || '';
+/* 입회금만 따로 적힌 줄은 대표 금액으로 쓰지 않는다 */
+const notJoinFee = (p) => !/^(입회금|入会金)/.test(p.title[0]) && !/^入会金/.test(p.title[1]);
+const firstPrice = (g) => { const plans = g.ovs?.length ? g.ovs : g.jp || []; return (plans.find(notJoinFee) || plans[0])?.price || ''; };
 export function indexPage(items, j) {
   const lang = j ? 'ja' : 'ko', url = pathOf(lang), alt = { ko: pathOf('ko'), ja: pathOf('ja') };
   const latest = items.map((x) => x.checked).sort().at(-1);
