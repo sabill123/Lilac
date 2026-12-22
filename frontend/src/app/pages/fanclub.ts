@@ -103,7 +103,7 @@ export async function renderFanclubPage(root: HTMLElement, alive: () => boolean)
         <b class="fct-name">${esc(matchGuide(x)?.club||clubName(x.name) || (plat(x) === 'weverse' ? 'Weverse Membership' : `${ja && x.artistLatin ? x.artistLatin : x.artist} ${t('fc.official')}`))}</b>
         <span class="fct-price">${price(x)}</span>
         <span class="fcl-cond">${cond(x)}</span>
-        ${matchGuide(x)?'<span class="fresh fresh-c">'+(ja?'資料確認':'자료 확인')+' '+stamp()+(outdated()?(ja?' · 再確認':' · 재확인'):'')+'</span>':fanclubCacheNotice(x.cache, { compact: true })}
+        ${matchGuide(x)?'<span class="fresh fresh-c">'+(ja?'資料確認':'자료 확인')+' '+stamp(matchGuide(x))+(outdated(matchGuide(x))?(ja?' · 再確認':' · 재확인'):'')+'</span>':fanclubCacheNotice(x.cache, { compact: true })}
       </a>
     </li>`;
   const counts = { all: found.length, ovs: found.filter((x) => ovsOf(x) === 'yes').length, open: found.filter(isOpen).length };

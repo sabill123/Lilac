@@ -23,7 +23,9 @@ export const HEADS = {
 };
 export const BEST_MIN = 3;
 export const PAGE_SIZE = 30;
-const MAX_IMAGES = 4;
+const MAX_IMAGES = 10;
+const BODY_PLAIN = 8000;
+const BODY_RICH = 20000; // 서식 글(fmt 2): 제목·목록·표가 들어가는 안내글
 const MAX_IMAGE_BYTES = 1.5 * 1024 * 1024;
 /* 계정별 하루 이미지 업로드 총량 — 무료 DB(Neon 0.5GB)를 한 계정이 채우지 못하게 */
 const DAILY_IMAGE_BYTES = 20 * 1024 * 1024;
@@ -132,11 +134,26 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
     });
   }
   /* 피드 카드용: 본문 앞부분(사진 자리 표시 제거)과 사진 두 장까지 */
-  const excerptOf = (body) => String(body || '').replace(/\[(?:사진|写真|img) ?\d{1,2}\]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
+  const excerptOf = (body, fmt) => {
+    let s = String(body || '').replace(/\[(?:사진|写真|img) ?\d{1,2}\]/g, ' ');
+    /* 서식 글은 표시 기호를 걷어 내고 본문만 미리 보여 준다 */
+    if (fmt === 2) s = s.replace(/^\^ .*$/gm, ' ').replace(/^(?:#{1,2} |> |- |\d{1,2}\. |! |---$)/gm, '').replace(/^\|.*\|$/gm, (m) => m.replace(/\|/g, ' ')).replace(/\[([^\]\n]{1,120})\]\(https?:\/\/[^\s)]+\)/g, '$1').replace(/\*\*|~~|==/g, '');
+    return s.replace(/\s+/g, ' ').trim().slice(0, 160);
+  };
+  /* 태그·시리즈·출처는 글쓴이가 붙이는 보조 정보다. 길이와 개수를 제한하고 한 줄로 만든다. */
+  const tagsOf = (list) => [...new Set((Array.isArray(list) ? list : []).map((x) => oneLine(x, 20).replace(/^#+/, '').replace(/[,\s]+/g, '')).filter(Boolean))].slice(0, 5);
+  const httpsOf = (u) => { try { const x = new URL(String(u || '').trim()); return x.protocol === 'https:' && !x.username && !x.password ? x.href.slice(0, 500) : null; } catch { return null; } };
+  const metaOf = (m) => {
+    const o = {};
+    if (['kr', 'jp', 'etc'].includes(m?.region)) o.region = m.region;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(m?.checked || '')) && !Number.isNaN(Date.parse(m.checked))) o.checked = m.checked;
+    const src = httpsOf(m?.source); if (src) o.source = src;
+    return Object.keys(o).length ? o : null;
+  };
   const listItem = (b, p) => ({
     board: b, no: p.no, head: p.head, title: p.title, nick: p.nick, anon: !!p.anon, tag: p.tag || null,
     at: p.at, views: p.views || 0, up: p.up || 0, cmt: p.cmt || 0, img: (p.images || []).length > 0,
-    excerpt: excerptOf(p.body), thumbs: (p.images || []).slice(0, 4).map((x) => ({ src: `/api/community/img/${x.f}`, w: x.w, h: x.h })), imgCount: (p.images || []).length,
+    excerpt: excerptOf(p.body, p.fmt), fmt: p.fmt || 1, tags: p.tags || [], series: p.series || null, thumbs: (p.images || []).slice(0, 4).map((x) => ({ src: `/api/community/img/${x.f}`, w: x.w, h: x.h })), imgCount: (p.images || []).length,
   });
   const syncRecent = (idx, b, p) => {
     const i = idx.recent.findIndex((r) => r.board === b && r.no === p.no);
@@ -148,7 +165,7 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
   /* ---------- 공개 형태 ---------- */
   const publicPost = (b, p, uid) => ({
     ...listItem(b, p), body: p.body, images: (p.images || []).map((x) => ({ src: `/api/community/img/${x.f}`, w: x.w, h: x.h })),
-    down: p.down || 0, edited: p.edited || null, mine: !!uid && p.uid === uid,
+    down: p.down || 0, edited: p.edited || null, meta: p.meta || null, mine: !!uid && p.uid === uid,
   });
   const publicCmt = (c, uid) => (c.del
     ? { id: c.id, parent: c.parent || null, del: true, at: c.at }
@@ -268,7 +285,7 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
     const needle = oneLine(q, 40).toLowerCase();
     if (needle) {
       rows = rows.filter((p) => {
-        const hay = field === 'title' ? p.title : field === 'body' ? p.body : field === 'author' ? p.nick : `${p.title}\n${p.body}`;
+        const hay = field === 'title' ? p.title : field === 'body' ? p.body : field === 'author' ? p.nick : `${p.title}\n${p.body}\n${(p.tags || []).join(" ")}`;
         return String(hay || '').toLowerCase().includes(needle);
       });
     }
@@ -303,7 +320,14 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
     if (counted) queueView(boardId, n);
     post = { ...post, views: (post.views || 0) + pendingOf(boardId, n) };
     const votes = (await readJson(voteKey(boardId), {}))?.[n] || {};
-    return { board: { ...info, bestMin: BEST_MIN }, post: { ...publicPost(boardId, post, user?.id), ...(helpfulReviews ? {helpfulReviews} : {}) }, myVote: user ? votes[user.id] || 0 : 0 };
+    /* 같은 사람이 같은 이름으로 묶은 글(시리즈). 익명 글은 글쓴이를 드러내지 않도록 묶지 않는다. */
+    let seriesPosts = [];
+    if (post.series && !post.anon) {
+      const all = (await loadBoard(boardId)).posts || [];
+      seriesPosts = all.filter((x) => !x.del && !x.anon && x.uid === post.uid && x.series === post.series).sort((a, b) => a.no - b.no).slice(0, 30).map((x) => ({ no: x.no, title: x.title }));
+      if (seriesPosts.length < 2) seriesPosts = [];
+    }
+    return { board: { ...info, bestMin: BEST_MIN }, post: { ...publicPost(boardId, post, user?.id), seriesPosts, ...(helpfulReviews ? {helpfulReviews} : {}) }, myVote: user ? votes[user.id] || 0 : 0 };
   }
 
   async function write(boardId, req) {
@@ -312,8 +336,11 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
     const info = await boardInfo(boardId);
     if (!info) throw fail(404, 'NO_BOARD', '없는 갤러리입니다');
     const { head, title, body, images, anon } = req.body || {};
-    const t = oneLine(title, 60);
-    const txt = clean(body, 8000).trim();
+    const fmt = Number(req.body?.fmt) === 2 ? 2 : 1;
+    const t = oneLine(title, fmt === 2 ? 80 : 60);
+    if (String(body ?? '').length > (fmt === 2 ? BODY_RICH : BODY_PLAIN)) throw fail(400, 'BODY_TOO_LONG', '본문이 너무 깁니다');
+    const txt = clean(body, fmt === 2 ? BODY_RICH : BODY_PLAIN).trim();
+    const tags = tagsOf(req.body?.tags), series = oneLine(req.body?.series, 40) || null, meta = metaOf(req.body?.meta);
     if (!t) throw fail(400, 'TITLE_REQUIRED', '제목을 입력해 주세요');
     if (!txt && !(images || []).length) throw fail(400, 'BODY_REQUIRED', '내용을 입력해 주세요');
     const last = lastPost.get(user.id) || 0;
@@ -324,7 +351,7 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
     await withLock(`cm:${boardId}`, async () => {
       const b = await loadBoard(boardId);
       b.seq = (b.seq || 0) + 1;
-      created = { no: b.seq, head: info.heads.includes(head) ? head : info.heads[0], title: t, body: txt, images: imgs, ...who, at: nowIso(), views: 0, up: 0, down: 0, cmt: 0 };
+      created = { no: b.seq, head: info.heads.includes(head) ? head : info.heads[0], title: t, body: txt, images: imgs, ...(fmt === 2 ? { fmt } : {}), ...(tags.length ? { tags } : {}), ...(series ? { series } : {}), ...(meta ? { meta } : {}), ...who, at: nowIso(), views: 0, up: 0, down: 0, cmt: 0 };
       b.posts.push(created);
       await writeJson(boardKey(boardId), b);
     });
@@ -336,6 +363,71 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
       syncRecent(idx, boardId, created);
     });
     return { no: created.no };
+  }
+
+  /* 본인 글 고치기. 남길 사진은 파일 이름으로 받고(다른 글의 사진은 끼워 넣을 수 없다), 새 사진은 뒤에 붙인다. */
+  async function edit(boardId, no, req) {
+    const user = await currentUser(req);
+    if (!user) throw fail(401, 'UNAUTHENTICATED', '로그인이 필요합니다');
+    const info = await boardInfo(boardId);
+    if (!info) throw fail(404, 'NO_BOARD', '없는 갤러리입니다');
+    const n = Number(no);
+    const { head, title, body, images } = req.body || {};
+    const fmt = Number(req.body?.fmt) === 2 ? 2 : 1;
+    const t = oneLine(title, fmt === 2 ? 80 : 60);
+    if (String(body ?? '').length > (fmt === 2 ? BODY_RICH : BODY_PLAIN)) throw fail(400, 'BODY_TOO_LONG', '본문이 너무 깁니다');
+    const txt = clean(body, fmt === 2 ? BODY_RICH : BODY_PLAIN).trim();
+    if (!t) throw fail(400, 'TITLE_REQUIRED', '제목을 입력해 주세요');
+    const before = (await loadBoard(boardId)).posts.find((x) => x.no === n && !x.del);
+    if (!before) throw fail(404, 'NO_POST', '없는 글입니다');
+    if (before.uid !== user.id) throw fail(403, 'FORBIDDEN', '본인 글만 고칠 수 있습니다');
+    const want = (Array.isArray(req.body?.keep) ? req.body.keep : []).map((x) => String(x).split('/').pop());
+    const kept = want.map((f) => (before.images || []).find((x) => x.f === f)).filter(Boolean);
+    const fresh = Array.isArray(images) ? images : [];
+    if (kept.length + fresh.length > MAX_IMAGES) throw fail(400, 'TOO_MANY_IMAGES', `이미지는 글 하나에 ${MAX_IMAGES}장까지 올릴 수 있습니다`);
+    if (!txt && !kept.length && !fresh.length) throw fail(400, 'BODY_REQUIRED', '내용을 입력해 주세요');
+    const added = await saveImages(fresh, user.id);
+    const tags = tagsOf(req.body?.tags), series = oneLine(req.body?.series, 40) || null, meta = metaOf(req.body?.meta);
+    let dropped = [], saved = null;
+    await withLock(`cm:${boardId}`, async () => {
+      const b = await loadBoard(boardId);
+      const p = b.posts.find((x) => x.no === n && !x.del);
+      if (!p || p.uid !== user.id) throw fail(404, 'NO_POST', '없는 글입니다');
+      const next = [...kept.filter((k) => (p.images || []).some((x) => x.f === k.f)), ...added];
+      dropped = (p.images || []).filter((x) => !next.some((y) => y.f === x.f));
+      p.title = t; p.body = txt; p.images = next; p.edited = nowIso();
+      if (info.heads.includes(head)) p.head = head;
+      if (fmt === 2) p.fmt = 2; else delete p.fmt;
+      if (tags.length) p.tags = tags; else delete p.tags;
+      if (series) p.series = series; else delete p.series;
+      if (meta) p.meta = meta; else delete p.meta;
+      saved = { ...p };
+      await writeJson(boardKey(boardId), b);
+    });
+    await trackImages(`${boardId}:${n}`, added, true);
+    const freed = await trackImages(`${boardId}:${n}`, dropped, false);
+    for (const f of freed) await unlink(path.join(imgDir, f)).catch(() => {});
+    await touchIndex((idx) => { if (idx.recent.some((r) => r.board === boardId && r.no === n)) syncRecent(idx, boardId, saved); });
+    return { no: n };
+  }
+
+  /* 내 글 목록(작성기의 "내 글 형식 따라 쓰기"용). 글이 있는 게시판만 최근 순으로 훑는다. */
+  async function mine(req) {
+    const user = await currentUser(req);
+    if (!user) throw fail(401, 'UNAUTHENTICATED', '로그인이 필요합니다');
+    const idx = (await readJson('community/index', null)) || { boards: {} };
+    const ids = Object.entries(idx.boards).filter(([, v]) => (v.posts || 0) > 0).sort((a, b) => String(b[1].last || '').localeCompare(String(a[1].last || ''))).slice(0, 80).map(([id]) => id);
+    const items = [];
+    for (const id of ids) {
+      for (const p of (await loadBoard(id)).posts) if (!p.del && p.uid === user.id) items.push({ board: id, no: p.no, title: p.title, at: p.at, fmt: p.fmt || 1, chars: String(p.body || '').length });
+    }
+    return { items: items.sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 30) };
+  }
+  /* 공개된 글의 본문만 읽는다(조회수는 올리지 않는다) */
+  async function peek(boardId, no) {
+    if (!(await boardInfo(boardId))) return null;
+    const p = (await loadBoard(boardId)).posts.find((x) => x.no === Number(no) && !x.del);
+    return p ? { title: p.title, body: p.body } : null;
   }
 
   async function remove(boardId, no, req) {
@@ -747,11 +839,13 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
     };
     const ed = (v) => (['kr', 'jp', 'all'].includes(v) ? v : 'kr');
     app.get('/api/community/hub', wrap((req) => hub({ edition: ed(req.query.edition) })));
+    app.get('/api/community/mine', wrap((req) => mine(req)));
     app.get('/api/community/galleries', wrap((req) => galleries({ edition: ed(req.query.edition) })));
     app.get('/api/community/b/:board', wrap((req) => list(req.params.board, { page: req.query.page, head: String(req.query.head || ''), mode: String(req.query.mode || 'all'), q: String(req.query.q || ''), field: String(req.query.field || 'all') })));
     const tap = (kind, fn) => async (req) => { const r = await fn(req); try { onActivity({ key: `${kind}:${req.params.board}`, board: req.params.board, kind }); } catch { /* 알림 실패는 무시 */ } return r; };
     app.post('/api/community/b/:board', wrap(tap('post', (req) => write(req.params.board, req))));
     app.get('/api/community/b/:board/:no', wrap((req) => view(req.params.board, req.params.no, req)));
+    app.put('/api/community/b/:board/:no', wrap((req) => edit(req.params.board, req.params.no, req)));
     app.delete('/api/community/b/:board/:no', wrap((req) => remove(req.params.board, req.params.no, req)));
     app.post('/api/community/b/:board/:no/vote', wrap((req) => vote(req.params.board, req.params.no, req)));
     app.post('/api/community/b/:board/:no/report', wrap((req) => report(req.params.board, req.params.no, req)));
@@ -784,5 +878,5 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
     app.get('/api/social/mine', wrap((req) => myLikes(req)));
   }
 
-  return { register, hub, galleries, list, view, write, remove, vote, comments, addComment, removeComment, report, lookup, like, comment, target, socialKey, purgeUser, flushViews };
+  return { register, hub, galleries, list, view, write, edit, mine, peek, remove, vote, comments, addComment, removeComment, report, lookup, like, comment, target, socialKey, purgeUser, flushViews };
 }

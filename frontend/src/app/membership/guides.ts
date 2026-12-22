@@ -1,4 +1,5 @@
 // Reviewed on the public entry screens. Fees are totals (not additional shipping).
+import moreData from './more.json';
 export const reviewDate = '2026-12-18';
 export type Side = 'ovs' | 'jp';
 export type Text = [string, string];
@@ -10,6 +11,7 @@ export type Plan = {
   renew: Text;
   monthly?: boolean;
   conflict?: boolean;
+  tax?: 'in' | 'ex' | 'unknown';
 };
 export type Guide = {
   name: string;
@@ -24,7 +26,19 @@ export type Guide = {
   steps?: Text[];
   photo?: string;
   credit?: string;
+  /* 아래는 2026-12-22 공식 페이지 조사분(more.json)에만 있다 */
+  origin?: string;
+  level?: 'full' | 'excerpt';
+  checked?: string;
+  sources?: string[];
+  overseas?: string;
+  ovsNote?: Text;
+  unknown?: [string, string][];
+  platform?: string;
 };
+export type Absent = { name: string; kind: 'none' | 'unsure' | 'closed'; reason: [string, string]; sources: string[]; checked: string; origin: string };
+/* 자동 조회로는 찾았지만 조사 결과 덧붙일 주의가 있는 팀 */
+export type Caveat = { text: [string, string]; sources: string[]; checked: string; club?: string };
 const card: Text = ['신용카드', 'クレジットカード'];
 const annual: Text = [
   '카드 자동 갱신. 중지하려면 만료 월 20일까지 마이페이지에서 해제하세요.',
@@ -406,6 +420,15 @@ export const reviewed: Record<string, Guide> = {
     ],
   },
 };
+const more = moreData as unknown as { guides: Record<string, Guide>; absent: Record<string, Absent>; caveats: Record<string, Caveat> };
+/* 직접 검토한 7팀이 먼저다. 조사분은 같은 팀이 없을 때만 쓴다. */
+export const surveyed = more.guides;
 export function guide(id: string) {
-  return Object.hasOwn(reviewed, id) ? reviewed[id] : undefined;
+  return Object.hasOwn(reviewed, id) ? reviewed[id] : Object.hasOwn(more.guides, id) ? more.guides[id] : undefined;
+}
+export function caveat(id: string) {
+  return Object.hasOwn(more.caveats || {}, id) ? more.caveats[id] : undefined;
+}
+export function absent(id: string) {
+  return Object.hasOwn(more.absent, id) ? more.absent[id] : undefined;
 }

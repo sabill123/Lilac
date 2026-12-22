@@ -117,7 +117,7 @@ check('팬클럽 링크는 utm_source=lilac', /utm_source', 'lilac'/.test(fc) &&
 check('팬클럽 가입·신청 클릭을 문서 단위로 기록', /installFcTracking/.test(main) && /data-fc-track/.test(fc) && /fc-click/.test(fc));
 const pdp = read(path.join(APP, 'pages', 'fcproduct.ts'));
 check('팬클럽 요금·해외 가입 여부를 모르면 추정하지 않고 원문 확인 안내', /seePage/.test(pdp) && /fc\.overseas\.unknown2/.test(pdp) && /fcp\.seePage/.test(fc));
-check('팬클럽 가입 안내는 상품 상세(이미지·가격·거주지/코스 옵션·가입 버튼·고정 탭)', /case 'fanclub': if \(a\) await renderFanclubProduct/.test(main) && ['pdp-img', 'pdp-price', 'data-side', 'pdp-course', 'pdpJoin', 'pdp-tabs', 'psteps'].every((k) => pdp.includes(k)));
+check('팬클럽 가입 안내는 상품 상세(이미지·가격·거주지/코스 옵션·가입 버튼·고정 탭)', /case 'fanclub': if \(a\) await renderFanclubProduct/.test(main) && ['pdp-media', 'pdp-price', 'data-side', 'pdp-course', 'pdpJoin', 'pdp-tabs', 'psteps'].every((k) => pdp.includes(k)));
 
 // 헤더: 예매처 사이트 구조(작은 글자 줄 → 로고·검색·아이콘 → 카테고리 글자 메뉴). 알약 전환기·태그라인 없음
 // v14: 3단 헤더(회색 줄·로고와 큰 검색·20px 메뉴 226px)를 한 줄 64px로. 나라(에디션)는 라디오 메뉴

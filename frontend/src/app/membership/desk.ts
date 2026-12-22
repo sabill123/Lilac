@@ -5,14 +5,31 @@ import { guide, reviewDate } from './guides';
 import type { Guide, Plan, Side, Text } from './guides';
 const l = (ko: string, ja: string) => (getLocale() === 'ja' ? ja : ko);
 const tr = (pair: Text) => l(...pair);
-export const stamp = () => reviewDate.replaceAll('-', '.');
-export function outdated() {
-  return Date.now() - Date.parse(reviewDate + 'T00:00:00+09:00') > 7 * 86400000;
+export const stamp = (g?: Guide) => (g?.checked || reviewDate).replaceAll('-', '.');
+export function outdated(g?: Guide) {
+  return Date.now() - Date.parse((g?.checked || reviewDate) + 'T00:00:00+09:00') > 7 * 86400000;
 }
 export function region(g: Guide): Side {
   return g.ovs && getLocale() !== 'ja' ? 'ovs' : 'jp';
 }
-const tax = (o: Plan) => (o.price.startsWith('US') ? l('세금 별도', '税別') : l('세금 포함', '税込'));
+const tax = (o: Plan) => (o.tax === 'unknown' ? l('세금 포함 여부 미확인', '税込・税別は未確認') : o.tax === 'ex' || (!o.tax && o.price.startsWith('US')) ? l('세금 별도', '税別') : l('세금 포함', '税込'));
+const host = (u?: string | null) => { try { return new URL(u || '').hostname.replace(/^www\./, ''); } catch { return ''; } };
+/* 조사분(more.json)에 붙는 근거: 확인 방식 · 해외 거주 · 확인하지 못한 항목 · 공식 출처 */
+export function provenance(g: Guide) {
+  if (!g.level) return '';
+  const how = g.level === 'full' ? l('공식 페이지를 직접 열어 확인한 내용입니다.', '公式ページを直接開いて確認した内容です。') : l('공식 페이지의 검색 발췌로 확인한 내용입니다. 금액과 조건은 공식 화면에서 한 번 더 확인하세요.', '公式ページの検索抜粋で確認した内容です。金額と条件は公式画面でもう一度ご確認ください。');
+  const unk = (g.unknown || []).length ? `<p class="me-unknown"><b>${l('공식 근거를 찾지 못한 항목', '公式の根拠が見つからなかった項目')}</b>${(g.unknown || []).map((x) => `<span>${tr(x)}</span>`).join('')}</p>` : '';
+  /* 같은 사이트의 다른 문서(입회 안내·FAQ·규약)도 각각 보여 준다 */
+  const src = sourceLinks(g.sources || []);
+  return `<div class="me-prov">${g.ovsNote ? `<p class="me-ovs" data-ovs="${esc(g.overseas || 'unknown')}">${tr(g.ovsNote)}</p>` : ''}<p class="me-how">${stamp(g)} · ${how}</p>${unk}${src ? `<p class="me-srcs"><b>${l('공식 출처', '公式の出典')}</b>${src}</p>` : ''}</div>`;
+}
+export function sourceLinks(list: string[]) {
+  const seen = new Set<string>();
+  return list.filter((u) => { const k = u.split('#')[0]; if (!host(u) || !/^https:/.test(u) || seen.has(k)) return false; seen.add(k); return true; }).slice(0, 6).map((u) => out(u, sourceLabel(u))).join('');
+}
+function sourceLabel(u: string) {
+  try { const x = new URL(u); let p = decodeURIComponent(x.pathname).replace(/\/$/, ''); if (p.length > 26) p = '/…' + p.slice(-22); return x.hostname.replace(/^www\./, '') + p; } catch { return host(u); }
+}
 function out(url: string, label: string, cls = '') {
   const href = safeExternal(url);
   return href
@@ -40,7 +57,8 @@ type Row = {
 };
 export function matchGuide(x: Row) {
   const g = guide(x.artistId);
-  return x.found && x.saleOpen !== false && g && x.entry === g.entry ? g : undefined;
+  /* 직접 검토한 팀은 주소가 같을 때만, 조사분은 같은 공식 사이트일 때 쓴다 */
+  return x.found && x.saleOpen !== false && g && (x.entry === g.entry || (!!g.level && host(x.entry) === host(g.entry))) ? g : undefined;
 }
 export function shelf(rows: Row[]) {
   const items = rows
@@ -53,7 +71,7 @@ export function shelf(rows: Row[]) {
       const g = guide(x.artistId)!,
         side = region(g),
         o = g[side]![0];
-      return `<a class="me-feature" data-band="${esc(x.artistId)}" href="#/fanclub/${encodeURIComponent(x.artistId)}">${cover(x.artistId, g.name, g.club, x.photo, true)}<div class="me-stub"><span>${outdated() ? l('지난 자료 · ', '前回確認分・') : ''}${side === 'ovs' ? l('일본 외 거주', '海外在住') : l('일본 거주', '日本在住')} · ${tr(o.title)}<strong>${o.price} <small>${tax(o)}</small></strong></span><b>${l('가입 방법', '入会方法')}${icon('i-go')}</b></div></a>`;
+      return `<a class="me-feature" data-band="${esc(x.artistId)}" href="#/fanclub/${encodeURIComponent(x.artistId)}">${cover(x.artistId, g.name, g.club, x.photo, true)}<div class="me-stub"><span>${outdated(g) ? l('지난 자료 · ', '前回確認分・') : ''}${side === 'ovs' ? l('일본 외 거주', '海外在住') : l('일본 거주', '日本在住')} · ${tr(o.title)}<strong>${o.price} <small>${tax(o)}</small></strong></span><b>${l('가입 방법', '入会方法')}${icon('i-go')}</b></div></a>`;
     })
     .join('')}</section>`;
 }
@@ -109,5 +127,5 @@ export function guideBody(g: Guide, side: Side, o: Plan) {
 export function receipt(g: Guide, o: Plan, side: Side) {
   const entry = g.entry;
   const area = side === 'ovs' ? l('일본 외 거주자', '日本国外在住') : l('일본 거주자', '日本在住');
-  return `<div class="me-price-detail${o.conflict ? ' me-conflict' : ''}"><p>${outdated() ? l('이전 확인 금액 · 공식 사이트에서 재확인', '前回の金額・公式で要確認') + ' · ' : ''}${area} · ${tax(o)}${o.conflict ? ' · ' + l('공식 가격 불일치', '公式記載に相違あり') : ''}</p><strong>${tr(o.note)}</strong><dl><dt>${l('결제', '支払い')}</dt><dd>${tr(o.pay)}</dd><dt>${l('갱신', '継続')}</dt><dd>${tr(o.renew)}</dd></dl><div class="me-sources">${out(entry, l('회비 원문', '入会ページ'))}${g.source ? out(g.source, l('공식 FAQ·결제', '公式FAQ・決済')) : ''}${g.extra ? out(g.extra, l('가입 규정·절차', '規約・手続き')) : ''}<span>${l('자료 확인', '確認日')} ${stamp()}</span></div></div>`;
+  return `<div class="me-price-detail${o.conflict ? ' me-conflict' : ''}"><p>${outdated(g) ? l('이전 확인 금액 · 공식 사이트에서 재확인', '前回の金額・公式で要確認') + ' · ' : ''}${area} · ${tax(o)}${o.conflict ? ' · ' + l('공식 가격 불일치', '公式記載に相違あり') : ''}</p><strong>${tr(o.note)}</strong><dl><dt>${l('결제', '支払い')}</dt><dd>${tr(o.pay)}</dd><dt>${l('갱신', '継続')}</dt><dd>${tr(o.renew)}</dd></dl><div class="me-sources">${out(entry, l('회비 원문', '入会ページ'))}${g.source ? out(g.source, l('공식 FAQ·결제', '公式FAQ・決済')) : ''}${g.extra ? out(g.extra, l('가입 규정·절차', '規約・手続き')) : ''}<span>${l('자료 확인', '確認日')} ${stamp(g)}</span></div></div>`;
 }

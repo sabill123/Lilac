@@ -19,14 +19,16 @@ import type { Cmt } from '../social';
 import { themeAttrs, refineThemeFromPhoto } from '../artist-theme';
 import { pagerHtml } from '../pager';
 import { howtoBox } from './howto';
+import { rich, readMinutes } from '../rich';
+import { mountEditor } from './editor';
 import '../community-artist.css';
 
 interface GArtist { id: string; name: string; nameOriginal?: string | null; nameKo?: string | null; nameJa?: string | null; origin?: string; photo?: string | null; artwork?: string | null; chartHits?: number }
 interface Gal { id: string; kind: 'general' | 'artist'; artist?: GArtist }
 interface Board extends Gal { heads: string[]; posts?: number; bestMin: number }
 interface Thumb { src: string; w: number | null; h: number | null }
-interface Row { board: string; no: number; head: string; title: string; nick: string; anon: boolean; tag: string | null; at: string; views: number; up: number; cmt: number; img: boolean; excerpt?: string; thumbs?: Thumb[]; imgCount?: number; gallery?: Gal }
-interface Post extends Row { helpfulReviews?:number; body: string; images: Thumb[]; down: number; mine: boolean }
+interface Row { fmt?: number; tags?: string[]; series?: string | null; board: string; no: number; head: string; title: string; nick: string; anon: boolean; tag: string | null; at: string; views: number; up: number; cmt: number; img: boolean; excerpt?: string; thumbs?: Thumb[]; imgCount?: number; gallery?: Gal }
+interface Post extends Row { helpfulReviews?:number; body: string; images: Thumb[]; down: number; mine: boolean; edited?: string | null; meta?: { region?: string; checked?: string; source?: string } | null; seriesPosts?: { no: number; title: string }[] }
 
 const enc = encodeURIComponent;
 const L = (ko: string, ja: string) => (getLocale() === 'ja' ? ja : ko);
@@ -62,6 +64,8 @@ export async function renderCommunity(root: HTMLElement, alive: () => boolean, a
   if (!a) return renderHub(root, alive);
   if (a === 'list') return renderDir(root, alive);
   if (b === 'write') return renderWrite(root, alive, a);
+  const edit = /^(\d+)\/edit$/.exec(location.hash.split('?')[0].split('/').slice(3).join('/'));
+  if (edit) return renderWrite(root, alive, a, Number(edit[1]));
   if (b && /^\d+$/.test(b)) return renderPost(root, alive, a, Number(b));
   return renderBoard(root, alive, a);
 }
@@ -309,6 +313,12 @@ async function renderPost(root: HTMLElement, alive: () => boolean, id: string, n
   const p: Post = v.post;
   const matched=notices.find(n=>n.artist===b.id&&n.rounds.some(r=>p.body.startsWith('['+n.slug+':'+r.key+']\n')));
   let my: number = v.myVote || 0;
+  const text = matched ? p.body.slice(p.body.indexOf('\n') + 1) : p.body;
+  const doc = p.fmt === 2 ? rich(text, p.images) : null;
+  const regionName: Record<string, string> = { kr: L('한국 거주', '韓国在住'), jp: L('일본 거주', '日本在住'), etc: L('그 외 지역 거주', 'その他の地域在住') };
+  const src = p.meta?.source ? safeHref(p.meta.source, false) : '';
+  const facts = [p.meta?.region ? regionName[p.meta.region] : '', p.meta?.checked ? L('확인한 날 ', '確認日 ') + p.meta.checked.replaceAll('-', '.') : '', doc ? L(`읽는 시간 ${readMinutes(text, p.images.length)}분`, `読了 約${readMinutes(text, p.images.length)}分`) : ''].filter(Boolean);
+  const series = p.seriesPosts?.length ? `<nav class="rt-series" aria-label="${esc(L('시리즈', 'シリーズ'))}"><b>${esc(p.series || '')}</b><ol>${p.seriesPosts.map((x) => x.no === no ? `<li aria-current="page">${esc(x.title)}</li>` : `<li><a href="#/community/${enc(id)}/${x.no}">${esc(x.title)}</a></li>`).join('')}</ol></nav>` : '';
   document.title = `${p.title} · ${gname(b)}`;
   const others: Row[] = (l?.items || []).filter((x: Row) => x.no !== no).slice(0, 5);
   root.innerHTML = `<div class="page cm fb fb-board"${b.artist ? themeAttrs(b.artist) : ''}>
@@ -317,14 +327,19 @@ async function renderPost(root: HTMLElement, alive: () => boolean, id: string, n
       <article class="fb-read pd">
         <div class="fb-read-top">${headTag(p.head)}${p.up >= b.bestMin ? `<span class="fb-best">${ct('gal.best')}</span>` : ''}<span class="sp"></span>
           <div class="pd-menu"><button type="button" class="icon-btn" data-menu aria-label="${ct('post.more')}" aria-haspopup="menu">${icon('i-dots', 'ic')}</button>
-            <div class="pd-pop" role="menu" hidden><button type="button" role="menuitem" data-report>${ct('post.report')}</button>${p.mine ? `<button type="button" role="menuitem" data-del class="danger">${ct('post.del')}</button>` : ''}</div></div>
+            <div class="pd-pop" role="menu" hidden><button type="button" role="menuitem" data-report>${ct('post.report')}</button>${p.mine ? `<a role="menuitem" href="#/community/${enc(id)}/${no}/edit">${esc(L('고치기', '編集'))}</a><button type="button" role="menuitem" data-del class="danger">${ct('post.del')}</button>` : ''}</div></div>
         </div>
         <h1 class="pd-title">${esc(p.title)}</h1>
         <div class="fb-read-who">${avatar(p.nick, p.anon, 40)}<div>${who(p)}<span><time datetime="${esc(p.at)}">${esc(when(p.at, true))}</time> · ${ct('post.views')} ${p.views}</span></div></div>
         ${!p.anon&&p.helpfulReviews?'<small>'+esc(L('이 게시판에서 추천 3개 이상 받은 공개 후기','この掲示板で推薦3件以上の公開レビュー'))+' · '+Number(p.helpfulReviews)+'</small>':''}
         ${matched?'<a class="pl-link" href="#/plan/'+matched.slug+'">'+esc(matched.title)+' · '+L('팬 게시글입니다. 공식 근거 보기','ファン投稿です。公式情報を確認')+' →</a>':''}
-        <div class="pd-body">${bodyHtml(matched?p.body.slice(p.body.indexOf('\n')+1):p.body, p.images)}</div>
-        ${refsHtml(p.body)}
+        ${facts.length || p.edited ? `<p class="rt-facts">${facts.map((x) => `<span>${esc(x)}</span>`).join('')}${p.edited ? `<span>${esc(L('고침 ', '編集 ') + when(p.edited, true))}</span>` : ''}</p>` : ''}
+        ${doc && doc.toc.length > 1 ? `<nav class="rt-toc" aria-label="${esc(L('목차', '目次'))}"><b>${esc(L('목차', '目次'))}</b><ol>${doc.toc.map((x) => `<li class="l${x.level}"><a href="#${x.id}" data-toc="${x.id}">${esc(x.text)}</a></li>`).join('')}</ol></nav>` : ''}
+        <div class="pd-body${doc ? ' rt' : ''}">${doc ? doc.html : bodyHtml(text, p.images)}</div>
+        ${src ? `<p class="rt-source"><span>${esc(L('글쓴이가 남긴 공식 출처', '投稿者が記載した公式の出典'))}</span><a href="${esc(src)}" target="_blank" rel="nofollow ugc noopener">${esc(src.replace(/^https:\/\//, '').slice(0, 80))}</a></p>` : ''}
+        ${p.tags?.length ? `<p class="rt-tags">${p.tags.map((x) => `<a href="${galHref(b.id, { q: x })}">#${esc(x)}</a>`).join('')}</p>` : ''}
+        ${series}
+        ${doc ? '' : refsHtml(p.body)}
         <div class="fb-read-acts pd-acts">
           <button type="button" class="vote" data-vote="1" aria-label="${ct('post.up')}" aria-pressed="${my === 1}">${icon('i-up', 'ic')}<span>${ct('post.up')}</span><b>${p.up}</b></button>
           <button type="button" class="vote is-down" data-vote="-1" aria-label="${ct('post.down')}" aria-pressed="${my === -1}">${icon('i-down', 'ic')}<span>${ct('post.down')}</span><b>${p.down}</b></button>
@@ -365,6 +380,8 @@ async function renderPost(root: HTMLElement, alive: () => boolean, id: string, n
     menuBtn.setAttribute('aria-expanded', String(!pop.hidden));
     if (!pop.hidden) setTimeout(() => document.addEventListener('click', closeMenu, { once: true }), 0);
   });
+  /* 목차는 주소(#/…)를 바꾸지 않고 그 자리로 옮긴다 */
+  root.querySelectorAll<HTMLAnchorElement>('[data-toc]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); const el = root.querySelector<HTMLElement>('#' + CSS.escape(a.dataset.toc!)); if (el) { el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); el.setAttribute('tabindex', '-1'); el.focus({ preventScroll: true }); } }));
   root.querySelector('[data-report]')!.addEventListener('click', async () => {
     if (!state.me) { location.hash = loginHref(); return; }
     if (!confirm(ct('post.reportConfirm'))) return;
@@ -386,7 +403,6 @@ async function renderPost(root: HTMLElement, alive: () => boolean, id: string, n
 
 /* ---------- 글쓰기 ---------- */
 interface Pic { data: string; w: number; h: number; url: string }
-const MAX_PICS = 4;
 const MAX_BYTES = 1.5 * 1024 * 1024;
 
 async function toPic(file: File): Promise<Pic> {
@@ -410,120 +426,43 @@ async function toPic(file: File): Promise<Pic> {
   return { data, w, h, url: data };
 }
 
-async function renderWrite(root: HTMLElement, alive: () => boolean, id: string) {
+async function renderWrite(root: HTMLElement, alive: () => boolean, id: string, editNo?: number) {
   root.innerHTML = `<div class="page cm fb fb-board">${skeletonRows(4, 'sk-block')}</div>`;
-  const r = await api(`/api/community/b/${enc(id)}?page=1`).catch((e) => ({ error: e.message }));
+  const [r, old] = await Promise.all([
+    api(`/api/community/b/${enc(id)}?page=1`).catch((e) => ({ error: e.message })),
+    editNo ? api(`/api/community/b/${enc(id)}/${editNo}`).catch((e) => ({ error: e.message })) : Promise.resolve(null),
+  ]);
   if (!alive()) return;
-  if (r.error) { root.innerHTML = `<div class="page cm fb"><div class="fb-empty"><p>${esc(r.error)}</p></div></div>`; return; }
+  const bad = r.error || old?.error;
+  if (bad) { root.innerHTML = `<div class="page cm fb"><div class="fb-empty"><p>${esc(bad)}</p><a class="btn btn-line" href="${galHref(id)}">${ct('post.list')}</a></div></div>`; return; }
   const b: Board = r.board;
   if (!state.me) {
     root.innerHTML = `<div class="page cm fb fb-board">${cover(b, 'write')}<div class="fb-empty"><p>${ct('wr.login')}</p><a class="btn btn-solid" href="${loginHref()}">${t('nav.login')}</a></div></div>`;
     bindCover(root, b);
     return;
   }
-  const marker = (n: number) => `[${ct('wr.marker')}${n}]`;
-  root.innerHTML = `<div class="page cm fb fb-board"${b.artist ? themeAttrs(b.artist) : ''}>
+  const mine: Post | null = old?.post || null;
+  if (mine && !mine.mine) { root.innerHTML = `<div class="page cm fb"><div class="fb-empty"><p>${esc(L('본인이 쓴 글만 고칠 수 있습니다.', '自分の投稿のみ編集できます。'))}</p><a class="btn btn-line" href="#/community/${enc(id)}/${editNo}">${ct('post.list')}</a></div></div>`; return; }
+  root.innerHTML = `<div class="page cm fb fb-board ed-page"${b.artist ? themeAttrs(b.artist) : ''}>
     ${cover(b, 'write')}
-    <form class="wr fb-write" novalidate>
-      <div class="wr-top">${avatar(state.me.name, false, 40)}<div><b>${esc(state.me.name)}</b></div></div>
-      <fieldset class="wr-heads"><legend class="sr-only">${ct('wr.head')}</legend>${b.heads.map((h, i) => `<label class="chip-radio"><input type="radio" name="head" value="${h}" ${i === 0 ? 'checked' : ''}><span>${esc(ct(`h.${h}` as CmKey))}</span></label>`).join('')}</fieldset>
-      <input class="wr-title" name="title" maxlength="60" placeholder="${ct('wr.titlePh')}" aria-label="${ct('wr.titlePh')}" required autocomplete="off">
-      <textarea class="wr-body" name="body" rows="8" maxlength="8000" placeholder="${ct('wr.bodyPh')}" aria-label="${ct('wr.bodyPh')}"></textarea>
-      <div class="fb-linkrow"><input type="url" inputmode="url" data-link-in placeholder="${esc(L('참고 링크 (https://…)', '参考URL (https://…)'))}" aria-label="${esc(L('참고한 글·영상 주소', '参考にした記事・動画のURL'))}" autocomplete="off"><button type="button" class="btn btn-line" data-link-add>${icon('i-link', 'ic xs')}${esc(L('본문에 넣기', '本文に入れる'))}</button></div>
-      <p class="fb-tip">${L('출처와 확인 날짜를 적어 주세요. 대리 구매·양도 거래 글은 올릴 수 없습니다.', '出典と確認日を記載してください。代理購入・譲渡の募集は禁止です。')}</p>
-      <ul class="wr-pics" aria-live="polite"></ul>
-      <div class="wr-bar">
-        <label class="icon-btn wr-pick" aria-label="${ct('wr.photo')}">${icon('i-image', 'ic')}<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple class="sr-only" aria-label="${ct('wr.photo')}"></label>
-        <span class="wr-note">${ct('wr.photoNote')}</span>
-        <span class="sp"></span>
-        <label class="switch"><input type="checkbox" name="anon"><span class="switch-ui" aria-hidden="true"></span>${ct('wr.anonShort')}</label>
-        <button class="btn btn-solid">${ct('wr.submit')}</button>
-      </div>
-      <p class="form-err" role="alert"></p>
-    </form>
+    <div class="ed-host"></div>
   </div>`;
   bindCover(root, b);
-  const form = root.querySelector<HTMLFormElement>('.wr')!;
-  const ta = form.querySelector<HTMLTextAreaElement>('textarea')!;
-  const ctx=params().get('notice')||'',kind=params().get('kind')||'';
-  const notice=notices.find(n=>n.artist===b.id&&n.rounds.some(r=>n.slug+':'+r.key===ctx));
-  if(notice){
-    const round=notice.rounds.find(r=>notice.slug+':'+r.key===ctx)!;
-    const head=kind==='review'?'review':kind==='fix'?'info':'ask';
-    const pick=form.querySelector<HTMLInputElement>('input[value="'+head+'"]');if(pick)pick.checked=true;
-    const label=kind==='fix'?L('정정 제보','訂正提案'):kind==='ask'?L('질문','質問'):L('경험담','体験談');
-    form.querySelector<HTMLInputElement>('.wr-title')!.value=('['+label+'] '+round.name+' ').slice(0,46);
-    form.dataset.context=ctx;
-    ta.placeholder=kind==='fix'?L('어떤 정보가 바뀌었나요? 공식 근거와 확인일을 남겨 주세요.','変更点・公式の根拠・確認日を記載してください。'):L('거주 국가, 시도한 절차, 결과를 남겨 주세요. 개인정보는 제외하세요.','居住国や手順、結果を記載し、個人情報は含めないでください。');
-    ta.insertAdjacentHTML('beforebegin','<a class="pl-link" href="#/plan/'+notice.slug+'">'+esc(notice.title)+' · '+esc(round.name)+'</a>');
-  }
-  const list = form.querySelector<HTMLElement>('.wr-pics')!;
-  const err = form.querySelector<HTMLElement>('.form-err')!;
-  const linkIn = form.querySelector<HTMLInputElement>('[data-link-in]')!;
-  form.querySelector('[data-link-add]')!.addEventListener('click', () => {
-    const url = safeHref(linkIn.value.trim(), false);
-    if (!url) { toast(L('https:// 로 시작하는 주소를 넣어 주세요', 'https:// で始まるURLを入力してください')); linkIn.focus(); return; }
-    ta.value = `${ta.value.replace(/\s+$/, '')}${ta.value.trim() ? '\n\n' : ''}${url}\n`;
-    linkIn.value = '';
-    ta.focus();
-  });
-  const pics: Pic[] = [];
-  let uploading = false;
-  let sending = false;
-  const paintPics = () => {
-    list.innerHTML = pics.map((p, i) => `<li><img src="${esc(p.url)}" alt=""><span>${esc(marker(i + 1))}</span><button type="button" data-rm="${i}" aria-label="${ct('wr.remove')}">${icon('i-close', 'ic xs')}</button></li>`).join('');
-    list.querySelectorAll<HTMLButtonElement>('[data-rm]').forEach((btn) => btn.addEventListener('click', () => {
-      const i = Number(btn.dataset.rm);
-      pics.splice(i, 1);
-      /* 뺀 사진의 표시는 지우고, 뒤 번호는 하나씩 당긴다 */
-      ta.value = ta.value.replace(/\[(?:사진|写真) ?(\d{1,2})\]\n?/g, (m, n) => { const k = Number(n) - 1; return k === i ? '' : k > i ? `${marker(k)}${m.endsWith('\n') ? '\n' : ''}` : m; });
-      paintPics();
-    }));
-  };
-  form.querySelector<HTMLInputElement>('input[type=file]')!.addEventListener('change', async (e) => {
-    const input = e.target as HTMLInputElement;
-    if (uploading || sending) return;
-    uploading = true;
-    input.disabled = true;
-    const submit = form.querySelector<HTMLButtonElement>('button.btn-solid')!;
-    submit.disabled = true;
-    const files = Array.from(input.files || []);
-    input.value = '';
-    for (const f of files) {
-      if (pics.length >= MAX_PICS) { toast(ct('wr.tooMany')); break; }
-      try {
-        if (!/^image\/(jpeg|png|webp|gif)$/.test(f.type)) throw new Error(ct('wr.tooBig'));
-        const p = await toPic(f);
-        if (!alive()) break;
-        pics.push(p);
-        const at = ta.selectionStart ?? ta.value.length;
-        const ins = `${at && ta.value[at - 1] !== '\n' ? '\n' : ''}${marker(pics.length)}\n`;
-        ta.value = ta.value.slice(0, at) + ins + ta.value.slice(at);
-        ta.selectionStart = ta.selectionEnd = at + ins.length;
-      } catch (x) { toast((x as Error).message || ct('wr.tooBig')); }
-    }
-    uploading = false;
-    input.disabled = false;
-    submit.disabled = false;
-    if (alive()) paintPics();
-  });
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    if (sending || uploading) return;
-    err.textContent = '';
-    const f = new FormData(form);
-    const title = String(f.get('title') || '').trim();
-    const body = String(f.get('body') || '');
-    if (!title) { err.textContent = ct('wr.titlePh'); form.querySelector<HTMLInputElement>('[name=title]')!.focus(); return; }
-    if (form.dataset.context && body.length + form.dataset.context.length + 3 > 8000) { err.textContent=L('글이 너무 깁니다.','本文が長すぎます。');return; }
-    if (form.dataset.context && kind==='fix' && !/https:\/\/[^\s/]+/i.test(body)) {err.textContent=L('변경된 공식 공지 주소를 본문에 추가하세요.','変更された公式案内のURLを本文に追加してください。'); ta.focus();return;}
-    if (!body.trim() && !pics.length) { err.textContent = ct('wr.bodyPh'); ta.focus(); return; }
-    const btn = form.querySelector<HTMLButtonElement>('button.btn-solid')!;
-    sending = true;
-    btn.disabled = true; btn.textContent = ct('wr.sending');
-    const res = await api(`/api/community/b/${enc(b.id)}`, { method: 'POST', body: JSON.stringify({ head: f.get('head'), title, body:form.dataset.context?'['+form.dataset.context+']\n'+body:body, anon: !!f.get('anon'), images: pics.map(({ data, w, h }) => ({ data, w, h })) }) }).catch((x) => { err.textContent = x.message; return null; });
-    sending = false;
-    btn.disabled = false; btn.textContent = ct('wr.submit');
-    if (res?.no && alive()) location.hash = `#/community/${enc(b.id)}/${res.no}`;
+  /* 공연 회차에 붙는 글(후기·질문·정정)은 본문 첫 줄에 회차 표시를 유지한다 */
+  const ctx = params().get('notice') || '', kind = params().get('kind') || '';
+  const linked = mine ? notices.find((n) => n.artist === b.id && n.rounds.some((x) => mine.body.startsWith('[' + n.slug + ':' + x.key + ']\n'))) : notices.find((n) => n.artist === b.id && n.rounds.some((x) => n.slug + ':' + x.key === ctx));
+  const prefix = mine ? (linked ? mine.body.slice(0, mine.body.indexOf('\n') + 1) : '') : linked ? '[' + ctx + ']\n' : '';
+  const round = !mine && linked ? linked.rounds.find((x) => linked.slug + ':' + x.key === ctx)! : null;
+  const label = kind === 'fix' ? L('정정 제보', '訂正提案') : kind === 'ask' ? L('질문', '質問') : L('경험담', '体験談');
+  const tpl = params().get('tpl') || '';
+  mountEditor(root.querySelector<HTMLElement>('.ed-host')!, {
+    boardId: b.id, heads: b.heads, headLabel: (h) => ct(`h.${h}` as CmKey), alive, uid: String(state.me.id), toPic,
+    post: mine ? { no: mine.no, head: mine.head, title: mine.title, body: prefix ? mine.body.slice(prefix.length) : mine.body, images: mine.images, tags: mine.tags, series: mine.series, meta: mine.meta, anon: mine.anon } : undefined,
+    prefix, needLink: !mine && !!linked && kind === 'fix',
+    startHead: round ? (kind === 'review' ? 'review' : kind === 'fix' ? 'info' : 'ask') : tpl === 'ask' ? 'ask' : tpl === 'join' ? 'review' : tpl === 'pay' ? 'info' : undefined,
+    startTitle: round ? ('[' + label + '] ' + round.name + ' ').slice(0, 46) : '',
+    template: !mine && /^(join|pay|ask)$/.test(tpl) ? tpl : undefined,
+    hint: linked ? '<a class="pl-link" href="#/plan/' + linked.slug + '">' + esc(linked.title) + (round ? ' · ' + esc(round.name) : '') + '</a>' : '',
+    onDone: (no) => { location.hash = `#/community/${enc(b.id)}/${no}`; },
   });
 }

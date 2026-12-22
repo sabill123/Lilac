@@ -1,5 +1,5 @@
-import {guide} from '../membership/guides';
-import {cover,matchGuide,region,receipt,guideBody} from '../membership/desk';
+import {guide,absent,caveat} from '../membership/guides';
+import {cover,matchGuide,region,receipt,guideBody,provenance,sourceLinks} from '../membership/desk';
 import {ticketNow} from '../ui';
 import {related} from '../pilot/common';
 import {renewal} from '../pilot/agenda';
@@ -100,15 +100,27 @@ export async function renderFanclubProduct(root: HTMLElement, alive: () => boole
   if (!alive()) return;
   const saved=guide(artistId);
   const unavailable=!!saved&&(!live?.name||!live.fanclub||live.fanclub.found===false||!(live.fanclub.entry||live.fanclub.home));
-  const p:Profile|null=unavailable&&saved?{id:artistId,name:live?.name||saved.name,names:live?.names||[saved.name],photo:live?.photo||null,artwork:live?.artwork||null,origin:live?.origin||(saved.ovs?'jp':'kr'),fanclub:{name:saved.club,entry:saved.entry,home:saved.entry,platform:null,facts:null,windows:[],tours:[],cache:{state:'stale'}}}:live;
+  const p:Profile|null=unavailable&&saved?{id:artistId,name:live?.name||saved.name,names:live?.names||[saved.name],photo:live?.photo||null,artwork:live?.artwork||null,origin:live?.origin||saved.origin||(saved.ovs?'jp':'kr'),fanclub:{name:saved.club,entry:saved.entry,home:saved.entry,platform:null,facts:null,windows:[],tours:[],cache:{state:'stale'}}}:live;
   if (!p?.name) {
     root.innerHTML = related(artistId)+errorState(t('err.generic'));
     root.querySelector('[data-retry]')?.addEventListener('click', () => renderFanclubProduct(root, alive, artistId));
     return;
   }
   const fc = p.fanclub;
+  const ja0 = getLocale() === 'ja';
   if (!p || !fc || fc.found === false || !(fc.entry || fc.home)) {
-    root.innerHTML = `<div class="page fcpd detail-fanclub"><div class="feed-empty"><p>${esc(L.notFound)}</p>${related(artistId)}${fanclubCacheNotice(fc?.cache)}<a class="btn btn-line" href="#/fanclub">${esc(L.crumbs)}</a></div></div>`;
+    /* 찾지 못한 팀도 빈 화면으로 두지 않는다: 조사 결과(없음·확인 못 함)와 다음에 할 일을 보여 준다 */
+    const no = absent(artistId);
+    const nm = displayName(p.name, p.names || []);
+    const srcs = sourceLinks(no?.sources || []);
+    const board = `#/community/${encodeURIComponent(artistId)}/write?tpl=ask`;
+    root.innerHTML = `<div class="page fcpd detail-fanclub"><section class="me-none zn-seq">
+      <p class="me-none-k">${esc(nm)}</p>
+      <h1>${esc(no?.kind === 'closed' ? (ja0 ? '現在は新規入会を受け付けていません' : '지금은 신규 가입을 받지 않습니다') : no?.kind === 'none' ? (ja0 ? '公式ファンクラブは確認できませんでした' : '운영 중인 공식 팬클럽을 확인하지 못했습니다') : no ? (ja0 ? '公式ファンクラブの案内を確認できませんでした' : '공식 팬클럽 안내를 확인하지 못했습니다') : L.notFound)}</h1>
+      ${no ? `<p class="me-none-why">${esc(no.reason[ja0 ? 1 : 0])}</p><p class="me-how">${esc(no.checked.replaceAll('-', '.'))} · ${ja0 ? '調査した日時点の内容です。' : '조사한 날 기준입니다.'}</p>${srcs ? `<p class="me-srcs"><b>${ja0 ? '確認した公式ページ' : '확인한 공식 페이지'}</b>${srcs}</p>` : ''}` : `<p class="me-none-why">${ja0 ? '公式サイトの「FANCLUB」「MEMBERSHIP」「入会」リンクから入会案内をご確認ください。' : '공식 사이트의 「FANCLUB」「MEMBERSHIP」「入会」 링크에서 입회 안내를 확인해 보세요.'}</p>`}
+      <ol class="me-none-next"><li><span>01</span><div>${ja0 ? '公式サイトと公式SNSのプロフィールにあるリンクだけを使ってください。検索広告や代行サイトは公式ではありません。' : '공식 사이트와 공식 SNS 프로필에 걸린 링크만 사용하세요. 검색 광고나 대행 사이트는 공식이 아닙니다.'}</div></li><li><span>02</span><div>${ja0 ? '入会案内で「日本以外にお住まいの方」「海外」の記載と支払い方法を先に確認します。' : '입회 안내에서 「日本以外にお住まいの方」「海外」 표기와 결제 수단을 먼저 확인합니다.'}</div></li><li><span>03</span><div>${ja0 ? '見つけた公式ページや入会体験は掲示板で共有できます。' : '찾은 공식 페이지나 가입 경험은 게시판에 남겨 다른 팬과 나눌 수 있습니다.'}</div></li></ol>
+      <p class="me-none-acts"><a class="btn btn-solid" href="${board}">${ja0 ? '掲示板で質問する' : '게시판에 질문하기'}</a><a class="btn btn-line" href="#/fanclub">${esc(L.crumbs)}</a></p>
+      ${related(artistId)}${fanclubCacheNotice(fc?.cache)}</section></div>`;
     return;
   }
   const f = (fc.facts || { fees: null, overseas: 'unknown', payments: [], languages: [] }) as Facts;
@@ -121,7 +133,8 @@ export async function renderFanclubProduct(root: HTMLElement, alive: () => boole
   const saleOpen = ((fc as { saleOpen?: boolean | null }).saleOpen ?? (f as { saleOpen?: boolean | null }).saleOpen) ?? null;
   const aname = displayName(p.name, p.names || []);
   const g=matchGuide({artistId,found:true,entry:fc.entry||'',saleOpen,photo:null});
-  const club = g?.club || clubName(fc.name || f.name) || (plat === 'weverse' ? 'Weverse Membership' : `${aname} ${L.official}`);
+  const cav = g ? undefined : caveat(artistId);
+  const club = g?.club || cav?.club || clubName(fc.name || f.name) || (plat === 'weverse' ? 'Weverse Membership' : `${aname} ${L.official}`);
   const photo = p.photo?.picture || p.artwork || null;
   const image = f.image || photo;
   document.title = `${club} · ${aname} · Lilac`;
@@ -227,6 +240,7 @@ export async function renderFanclubProduct(root: HTMLElement, alive: () => boole
         <div id="meReceipt" aria-live="polite"></div>
         <dl class="pdp-spec" id="pdpSpec" ${g?'hidden':''}></dl>
         <div class="me-jumps"><a data-assist-scroll href="#pdpAssist">${ja?'入力例':'입력 예시'}</a><a data-detail-scroll href="#pdpQna">${L.tabQna}</a>${related(artistId)}</div>
+        ${cav ? `<div class="me-caveat" role="note"><p>${esc(cav.text[ja ? 1 : 0])}</p><p class="me-how">${esc(cav.checked.replaceAll('-', '.'))}${cav.sources.length ? ' · ' + sourceLinks(cav.sources) : ''}</p></div>` : ''}
         <p class="pdp-note">${esc(L.note)}</p>
       </div>
     </section>
@@ -272,7 +286,7 @@ export async function renderFanclubProduct(root: HTMLElement, alive: () => boole
     root.querySelector('#pdpPrice')!.textContent = current?'':o ? (o.free ? L.free : amtText(o.amt)) : L.seePage;
     if(g&&current&&plans){
       root.querySelector('#meReceipt')!.innerHTML=receipt(g,current,side);
-      root.querySelector('#meSteps')!.innerHTML=guideBody(g,side,current);
+      root.querySelector('#meSteps')!.innerHTML=guideBody(g,side,current)+provenance(g);
       root.querySelector('#meAll')!.innerHTML=plans.map(x=>`<article><h3>${esc(x.title[+ja])} · ${esc(x.price)}</h3>${receipt(g,x,side)}</article>`).join('');
       root.querySelector('#meRegion')!.textContent=side==='ovs'?(ja?'登録画面で居住国を選択できる場合のみ。居住区分を間違えると退会が必要で返金されません。':'등록 화면에서 거주국을 선택할 수 있어야 합니다. 거주 구분을 잘못 선택하면 탈퇴해야 하며 환불되지 않습니다.'):(ja?'日本向けの案内です。本人名義で登録し、チケットの条件は各公演で確認してください。':'일본 거주 기준 안내입니다. 본인 명의로 등록하고 선행 조건은 공연별로 확인하세요.');
     }

@@ -54,6 +54,8 @@ import './cover-stage.css';
 import './renewal.css';
 import './pilot/plan.css';
 import './membership/editorial.css';
+import './zen.css';
+import { startZen } from './zen';
 
 type SiteModule = typeof import('../site');
 let sitePromise: Promise<SiteModule> | null = null;
@@ -467,3 +469,6 @@ async function boot() {
   installFollowAlerts();
 }
 boot();
+
+/* 화면 요소를 차례로 보여 주는 효과(zen.ts). 라우터가 그린 뒤의 변화를 지켜본다. */
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startZen, { once: true }); else startZen();

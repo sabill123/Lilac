@@ -94,7 +94,7 @@ function fanclubCard(f: FanclubItem, open: number) {
       <span class="h-fc-artist">${esc(artistName({ name: f.artist, nameOriginal: f.artistLatin || null }))}</span>
       <b class="h-fc-name">${esc(g?.club||f.name || L('공식 팬클럽', '公式ファンクラブ'))}</b>
       <span class="h-fc-tags"><span class="v2-tag${overseas ? ' is-accent' : ''}">${plan?esc(plan.pay[+(getLocale()==='ja')]):overseasLabel}</span>${koUi ? `<span class="v2-tag">${L('한국어 화면', '韓国語あり')}</span>` : ''}${open ? `<span class="v2-tag is-hot">${L(`선행 접수 ${open}`, `先行受付 ${open}`)}</span>` : ''}</span>
-      ${plan?'<small class="h-fc-checked">'+L('자료 확인','確認日')+' '+stamp()+'</small>':f.checkedAt ? `<small class="h-fc-checked">${L('원문 수집','原文取得')} ${esc(fmtDay(f.checkedAt.slice(0,10),{year:true}))}</small>` : ''}
+      ${plan?'<small class="h-fc-checked">'+L('자료 확인','確認日')+' '+stamp(g)+'</small>':f.checkedAt ? `<small class="h-fc-checked">${L('원문 수집','原文取得')} ${esc(fmtDay(f.checkedAt.slice(0,10),{year:true}))}</small>` : ''}
     </span>
     <span class="h-fc-side">${fee ? `<span class="h-fc-fee">${fee}</span>` : ''}<span class="h-fc-go">${L('가입 방법·결제', '入会方法・決済')}${icon('i-chev-r', 'ic xs')}</span></span>
   </a></li>`;

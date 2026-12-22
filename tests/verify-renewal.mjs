@@ -155,7 +155,7 @@ const H = load('howto-data.ts');
 {
   const main = read('main.ts');
   const cssImports = [...main.matchAll(/^import '\.\/([\w-]+\.css)';/gm)].map((m) => m[1]);
-  assert.equal(cssImports.at(-1), 'renewal.css', 'renewal.css 는 맨 마지막 스타일 층');
+  assert.deepEqual(cssImports.slice(-2), ['renewal.css', 'zen.css'], 'renewal.css 다음에는 작성·읽기 화면 층(zen.css)만 온다');
   assert.ok(/case 'howto': await renderHowto\(root, alive, a\)/.test(main) && /r: 'howto', href: '#\/howto'/.test(main));
   assert.ok(/const nav = navEnter\(\);/.test(main) && /if \(nav\.back\) navRestoreScroll\(nav\.y, alive\)/.test(main));
   const community = read('pages/community.ts');

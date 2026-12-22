@@ -58,7 +58,7 @@ async function communityChecks(mod) {
   });
   await c('image count/size limits and daily budget', async () => {
     const h = harness(mod);
-    assert.equal((await h.err(h.cm.write('mga', h.req('a', { title: 't', body: 'b', images: Array.from({ length: 5 }, () => ({ data: png(100) })) }))))?.status, 400, '5 images rejected');
+    assert.equal((await h.err(h.cm.write('mga', h.req('a', { title: 't', body: 'b', images: Array.from({ length: 11 }, () => ({ data: png(100) })) }))))?.status, 400, '11 images rejected (limit is 10 per post)');
     assert.equal((await h.err(h.cm.write('mga', h.req('a', { title: 't', body: 'b', images: [{ data: png(1.6 * 1024 * 1024) }] }))))?.code, 'IMAGE_TOO_LARGE', '1.6MB rejected');
     const ok = await h.cm.write('mga', h.req('a', { title: 't', body: 'b', images: [{ data: png(1024) }] }));
     assert.equal(ok.no, 1);

@@ -38,3 +38,14 @@
 - **원본 잠금(`LILAC_EDGE_SECRET`, 선택)**: Render 주소가 공개돼 있어 직접 호출하면 `X-Forwarded-For`를 위조해 IP 제한을 우회할 수 있다. 이 값을 설정하면 `x-lilac-edge` 헤더가 같은 요청만 받는다(`/api/health` 제외). Vercel의 단순 rewrite는 요청 헤더를 붙일 수 없으므로, 먼저 Vercel Edge Middleware(또는 함수 프록시)에서 같은 값을 붙이도록 배포한 **다음에** Render에 설정해야 한다. 순서를 거꾸로 하면 모든 API가 403이 된다. 설정 전에는 운영에서 경고를 한 번 남긴다.
 - **신뢰 프록시 홉 수**: `LILAC_TRUST_PROXY=2`가 실제 경로(Vercel → Render)와 맞는지 배포 후 확인한다. 틀리면 모든 사용자가 같은 IP로 세어져 IP 제한이 서로를 막는다.
 - **메모리**: Render 시작 명령은 `node --max-old-space-size=384`로 힙을 묶어 512MB 컨테이너 한도 전에 GC가 돈다.
+
+## 몰리는 요청 대비 (2026-12-22)
+
+무료 구성(Vercel Hobby · Render Free 512MB/CPU 0.1 · Neon Free)은 정액 0원이라 방문이 늘어도 요금이 붙지 않는다. 대신 한도를 넘으면 느려지거나 멈춘다. 그래서 원본 서버에 닿는 요청을 줄이는 쪽으로 막는다(`backend/lib/guard.mjs`, 검사 `tests/verify-traffic-guard.mjs`).
+
+- **공개 조회는 CDN이 대신 답한다.** 누가 불러도 같은 조회(`/api/live/home|artists|concerts|tickets|festivals|fanclubs|fanclub-list|artist|news|goods…`, `/api/community/galleries`, `/api/db/*`, 차트)에만 `Cache-Control: public, max-age=15, s-maxage=60~300` 과 `CDN-Cache-Control` 을 붙인다. 오류와 `{ error }` 응답, 글 목록·글 보기·계정·번역 도우미는 `no-store` 그대로다. 배포 뒤 `x-vercel-cache: HIT` 로 실제 적중을 확인한다. 로그인한 요청(Authorization 헤더)은 CDN이 저장하지 않고 원본으로 온다.
+- **사진이 든 큰 본문(8MB)은 동시에 2개만 읽는다**(`LILAC_UPLOAD_CONCURRENCY`). 넘치면 503 + `Retry-After: 5`.
+- **메모리 압박 시 무거운 요청만 잠시 거절한다.** RSS가 430MB(`LILAC_MEMORY_SHED_MB`)를 넘으면 글 올리기·글쓰기 도우미·검색·외부 조회에 503 + `Retry-After: 20`, 365MB 아래로 내려오면 풀린다. 글 읽기·목록·로그인·홈은 계속 답한다.
+- **상태 확인**: `GET /api/admin/load`(헤더 `X-Lilac-Admin-Token`)가 메모리·최고 사용량·거절 건수·동시 업로드를 돌려준다. `/api/health` 에는 싣지 않는다.
+- **글쓰기 도우미(AI)**: `LILAC_AI_URL`·`LILAC_AI_KEY`·`LILAC_AI_MODEL` 이 모두 있을 때만 모델을 부른다(HTTPS, OpenAI 호환). 없으면 글의 틀만 만든다. 회원 20회/일·전체 400회/일(`LILAC_AI_DAILY_PER_USER`, `LILAC_AI_DAILY_TOTAL`)로 묶여 있어 하루 비용의 상한이 정해진다.
+- 로컬 시험(동시 40, 공개 조회 1,200건 + 7MB 업로드 동시 6건): 조회 전부 200, 업로드는 2건만 받고 나머지 거절, 최고 RSS 312MB. 운영 인스턴스(CPU 0.1)의 처리량을 보증하는 수치는 아니다.

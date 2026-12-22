@@ -27,6 +27,9 @@ import { syncReleases } from './lib/sync-releases.mjs';
 import { createLiveService } from './lib/live/service.mjs';
 import { unescapeHtml } from './lib/live/http.mjs';
 import { createCommunity } from './lib/community.mjs';
+import { edgeCache, createGate, createPressure, isHeavy } from './lib/guard.mjs';
+import { createAiWriter } from './lib/ai-writer.mjs';
+import { fetchText as fetchPublicText } from './lib/live/http.mjs';
 import { createPersistence } from './lib/persist.mjs';
 import { flushAllKv } from './lib/live/cache.mjs';
 import { cp, access } from 'node:fs/promises';
@@ -244,6 +247,17 @@ app.use(async (req, res, next) => {
   res.once('close', release);
   next();
 });
+/* ---------- 몰리는 요청 대비(backend/lib/guard.mjs) ----------
+   공개 조회는 CDN이 대신 답하게 하고, 메모리가 한도에 가까우면 무거운 요청만 잠시 거절한다. */
+const pressure = createPressure({ limitMb: Number(process.env.LILAC_MEMORY_SHED_MB) || 430 });
+const uploadGate = createGate(Number(process.env.LILAC_UPLOAD_CONCURRENCY) || 2);
+app.use(edgeCache());
+app.use((req, res, next) => {
+  if (!pressure.pressured() || !isHeavy(req.method, securityPath(req))) return next();
+  pressure.count();
+  res.set('Retry-After', '20');
+  res.status(503).json({ error: '접속이 많아 잠시 후 다시 시도해 주세요', code: 'BUSY' });
+});
 /* ---------- 실시간 스트림(SSE) 연결 상한: 전체 300, IP당 3 ---------- */
 const SSE_MAX_TOTAL = 300;
 const SSE_MAX_PER_IP = 3;
@@ -291,11 +305,20 @@ app.use((req, res, next) => {
 const jsonSmall = express.json({ limit: '64kb', inflate: false });
 const jsonMedium = express.json({ limit: '256kb', inflate: false });
 const jsonLarge = express.json({ limit: '8mb', inflate: false });
+/* 사진이 든 본문은 동시에 2개까지만 읽는다(8MB 본문이 한꺼번에 몰려 메모리 한도를 넘지 않게) */
+const largeBody = (req, res, next) => {
+  if (!uploadGate.enter(res)) { res.set('Retry-After', '5'); res.set('Connection', 'close'); return res.status(503).json({ error: '올리는 글이 많아 잠시 후 다시 시도해 주세요', code: 'BUSY' }); }
+  return jsonLarge(req, res, next);
+};
 app.use(async (req, res, next) => {
   try {
-    if (req.method === 'POST' && /^\/api\/community\/b\/[^/]+$/.test(req.path)) {
+    if ((req.method === 'POST' && /^\/api\/community\/b\/[^/]+$/.test(req.path)) || (req.method === 'PUT' && /^\/api\/community\/b\/[^/]+\/\d+$/.test(req.path))) {
       if (!(await currentUser(req))) { res.set('Connection', 'close'); return res.status(401).json({ error: '로그인이 필요합니다', code: 'UNAUTHENTICATED' }); }
-      return jsonLarge(req, res, next);
+      return largeBody(req, res, next);
+    }
+    if (req.method === 'POST' && req.path === '/api/ai/writer') {
+      if (!(await currentUser(req))) { res.set('Connection', 'close'); return res.status(401).json({ error: '로그인이 필요합니다', code: 'UNAUTHENTICATED' }); }
+      return largeBody(req, res, next);
     }
     if (/^\/api\/playlists(?:\/|$)/.test(req.path)) return jsonMedium(req, res, next);
     return jsonSmall(req, res, next);
@@ -509,6 +532,8 @@ async function fetchJsonRetry(url, tries = 3) {
 }
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'lilac-backend', version: '0.4', revision: process.env.RENDER_GIT_COMMIT || process.env.LILAC_RELEASE_REVISION || null, uptimeSec: Math.round(process.uptime()) }));
+/* 운영자용 부하 상태(관리 토큰 필요): 메모리·압박 여부·동시 업로드. health 에는 싣지 않는다. */
+app.get('/api/admin/load', (_req, res) => { const m = process.memoryUsage(); res.json({ rssMb: Math.round(m.rss / 1048576), heapMb: Math.round(m.heapUsed / 1048576), uploads: uploadGate.active, pressure: pressure.stats(), uptimeSec: Math.round(process.uptime()) }); });
 // 티켓 오픈 경계·화면 KST 서버시계의 기준. 인증 없음, 고정 크기, no-store.
 app.get('/api/time', serverTimeHandler());
 
@@ -2979,6 +3004,8 @@ const community = createCommunity({
   artistsFor: async (edition) => (await live.artists({ edition })).items,
 });
 community.register(app);
+/* 글쓰기 도우미: 키가 없으면 모델 없이 틀만 만든다. Letsur 게이트웨이는 쓰지 않는다. */
+createAiWriter({ currentUser, fetchText: fetchPublicText, readPost: (board, no) => community.peek(board, no) }).register(app);
 // Defer a heavy collector rather than run it concurrently or forget a day-long interval.
 const batch = (name, run) => scheduled(name, run, true).then(result => {
   if (!shuttingDown && result?.lastError === 'budget_deferred') scheduleBackground(() => batch(name, run), 120000);
