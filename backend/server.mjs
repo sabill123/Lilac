@@ -193,11 +193,14 @@ const ROUTE_LIMITS = [
   [/^\/api\/contact$/, 10 * 60_000, 3],
   [/^\/api\/ai\//, 60_000, 20],
 ].map(([re, windowMs, max]) => ({ re, lim: makeWindowLimiter({ windowMs, max }) }));
-const apiLimiter = makeWindowLimiter({ windowMs: 60_000, max: Number(process.env.LILAC_API_RATE_PER_MIN) || 240 });
+/* 방문자 주소 기준 상한. 통신사·학교·회사처럼 여러 사람이 한 주소를 쓰는 경우를 감안한 값이다.
+   화면 하나가 이름 표기·좋아요 수·상세 등 5~6건을 부르므로 외부 조회 상한이 낮으면 몇 사람만 같이 써도 막힌다(실측: 한 주소에서 1분 14화면에 23건 거절).
+   외부 사이트 보호는 아래 동시 실행 수 제한(outboundQueue)이 따로 맡는다 */
+const apiLimiter = makeWindowLimiter({ windowMs: 60_000, max: Number(process.env.LILAC_API_RATE_PER_MIN) || 600 });
 /* 방문자 주소를 꾸며 가며 한 곳에서 몰아치는 요청을 막는 느슨한 상한. Vercel 서버 한 대를 여러 방문자가 함께 쓰므로 넉넉하게 둔다 */
 const peerLimiter = makeWindowLimiter({ windowMs: 60_000, max: Number(process.env.LILAC_PEER_RATE_PER_MIN) || 6000 });
 const mediaLimiter = makeWindowLimiter({ windowMs: 60_000, max: 600 });
-const outboundLimiter = makeWindowLimiter({ windowMs: 60_000, max: Number(process.env.LILAC_OUTBOUND_RATE_PER_MIN) || 60 });
+const outboundLimiter = makeWindowLimiter({ windowMs: 60_000, max: Number(process.env.LILAC_OUTBOUND_RATE_PER_MIN) || 240 });
 const OUTBOUND_CONCURRENCY = Number(process.env.LILAC_OUTBOUND_CONCURRENCY) || 6;
 const OUTBOUND_QUEUE_MAX = 24;
 const OUTBOUND_WAIT_MS = 8000;
@@ -261,10 +264,11 @@ app.use((req, res, next) => {
 });
 /* ---------- 실시간 스트림(SSE) 연결 상한: 전체 300, 방문자당 8, 연결 하나는 최대 3분 ----------
    방문자당 8: 통신사 공유 IP(여러 사람이 한 주소)와 새로 고침으로 잠시 남는 연결을 감안한 값 */
-const streamSlots = createStreamSlots({ maxTotal: 300, maxPerKey: 8, ttlMs: Number(process.env.LILAC_SSE_MAX_MS) || 3 * 60_000 });
+/* 상대 주소당 120: 방문자 주소는 원본으로 직접 보내면 꾸밀 수 있다. 한 상대가 주소를 바꿔 가며 300자리를 다 잡지 못하게 한다 */
+const streamSlots = createStreamSlots({ maxTotal: 300, maxPerKey: 8, maxPerGroup: Number(process.env.LILAC_SSE_PER_PEER) || 120, ttlMs: Number(process.env.LILAC_SSE_MAX_MS) || 3 * 60_000 });
 app.use('/api/live/stream', (req, res, next) => {
   if (req.method !== 'GET') return next();
-  if (!streamSlots.enter(clientIp(req), req, res)) { res.set('Retry-After', '30'); return res.status(503).json({ error: '실시간 연결이 너무 많습니다', code: 'STREAM_LIMIT' }); }
+  if (!streamSlots.enter(clientIp(req), req, res, clientOf(req).peer)) { res.set('Retry-After', '30'); return res.status(503).json({ error: '실시간 연결이 너무 많습니다', code: 'STREAM_LIMIT' }); }
   next();
 });
 app.use(cors({ origin: (origin, cb) => cb(null, origin || false), methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', 'X-Lilac-Admin-Token'] }));

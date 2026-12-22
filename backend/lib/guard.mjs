@@ -91,23 +91,30 @@ export function isHeavy(method, path) {
    앞단 프록시(Render·Vercel)는 방문자가 떠나도 서버 쪽 연결을 한동안 열어 둔다. 닫힘 신호만 믿으면
    떠난 사람의 자리가 계속 남아 상한이 차고, 그 뒤로는 아무도 붙지 못한다.
    그래서 연결마다 최대 유지 시간을 두고 서버가 먼저 끝낸다. 화면(EventSource)은 끊기면 스스로 다시 붙는다. */
-export function createStreamSlots({ maxTotal = 300, maxPerKey = 8, ttlMs = 3 * 60_000 } = {}) {
+/* group: 꾸밀 수 없는 상대 주소(프록시 서버 등). 방문자 주소(key)는 원본으로 직접 보내면 꾸밀 수 있으므로,
+   key 를 바꿔 가며 전체 자리를 다 차지하지 못하게 상대 주소 하나가 잡을 수 있는 자리에도 상한을 둔다 */
+export function createStreamSlots({ maxTotal = 300, maxPerKey = 8, maxPerGroup = Infinity, ttlMs = 3 * 60_000 } = {}) {
   let total = 0;
   const perKey = new Map();
+  const perGroup = new Map();
   return {
     get total() { return total; },
     count: (key) => perKey.get(key) || 0,
+    groupCount: (group) => perGroup.get(group) || 0,
     /** 자리가 없으면 false. 있으면 잡고, 닫히거나 시간이 지나면 한 번만 놓는다 */
-    enter(key, req, res) {
+    enter(key, req, res, group = '') {
       const n = perKey.get(key) || 0;
-      if (total >= maxTotal || n >= maxPerKey) return false;
+      const g = group ? perGroup.get(group) || 0 : 0;
+      if (total >= maxTotal || n >= maxPerKey || g >= maxPerGroup) return false;
       total++; perKey.set(key, n + 1);
+      if (group) perGroup.set(group, g + 1);
       let done = false, timer = null;
       const release = () => {
         if (done) return; done = true; clearTimeout(timer);
         total = Math.max(0, total - 1);
         const c = (perKey.get(key) || 1) - 1;
         if (c <= 0) perKey.delete(key); else perKey.set(key, c);
+        if (group) { const gc = (perGroup.get(group) || 1) - 1; if (gc <= 0) perGroup.delete(group); else perGroup.set(group, gc); }
       };
       timer = setTimeout(() => { try { res.end(); } catch { /* 이미 닫힘 */ } release(); }, ttlMs);
       timer.unref?.();

@@ -60,6 +60,15 @@ check('부하 상태는 관리 경로에만 있다', src.includes("app.get('/api
   check('닫힘 신호가 없어도 최대 유지 시간이 지나면 서버가 끝내고 자리를 비운다', slots.total === 0 && slots.count('a') === 0 && a2.ended && b1.ended);
   a2.emit('close'); b1.emit('close');
   check('늦게 온 닫힘 신호로 자리 수가 음수가 되지 않는다', slots.total === 0 && slots.enter('a', mk(), mk()) && slots.total === 1);
+  /* 상대 주소(group) 상한: 방문자 주소를 바꿔 가며 보내도 한 상대가 전체 자리를 다 잡지 못한다 */
+  const g = createStreamSlots({ maxTotal: 10, maxPerKey: 2, maxPerGroup: 3, ttlMs: 5000 });
+  const r1 = mk(), r2 = mk(), r3 = mk();
+  check('주소를 바꿔도 같은 상대는 상대 상한까지만', g.enter('v1', mk(), r1, 'peer') && g.enter('v2', mk(), r2, 'peer') && g.enter('v3', mk(), r3, 'peer') && g.enter('v4', mk(), mk(), 'peer') === false && g.total === 3 && g.groupCount('peer') === 3);
+  check('다른 상대는 영향받지 않는다', g.enter('v4', mk(), mk(), 'other') && g.total === 4);
+  r1.emit('close'); r1.emit('close');
+  check('닫히면 상대 자리도 한 번만 빈다', g.groupCount('peer') === 2 && g.enter('v5', mk(), mk(), 'peer') && g.groupCount('peer') === 3);
+  check('상대 정보가 없으면 예전처럼 방문자·전체 상한만 본다', (() => { const n = createStreamSlots({ maxTotal: 2, maxPerKey: 2, maxPerGroup: 1, ttlMs: 5000 }); return n.enter('a', mk(), mk()) && n.enter('a', mk(), mk()) && n.enter('b', mk(), mk()) === false; })());
+  check('서버가 실시간 연결에 상대 주소 상한을 건다', /streamSlots\.enter\(clientIp\(req\), req, res, clientOf\(req\)\.peer\)/.test(src) && /maxPerGroup:/.test(src));
 }
 console.log(`${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

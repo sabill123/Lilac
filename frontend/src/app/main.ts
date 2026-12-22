@@ -228,6 +228,21 @@ function countVisit() {
   }
   try { void fetch('/api/hit', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {}); } catch { /* 집계 실패는 화면에 영향이 없다 */ }
 }
+/* 서버가 느릴 때 빈 뼈대만 오래 보이지 않게: 4초가 지나도 글자가 하나도 없으면 기다리라는 안내를 띄우고, 내용이 나오면 지운다 */
+let slowTimer = 0;
+function slowWatch(root: HTMLElement, alive: () => boolean) {
+  clearTimeout(slowTimer);
+  document.querySelector('.slow-note')?.remove();
+  slowTimer = window.setTimeout(() => {
+    if (!alive() || (root.innerText || '').trim()) return;
+    const note = document.createElement('p');
+    note.className = 'slow-note'; note.setAttribute('role', 'status');
+    note.textContent = getLocale() === 'ja' ? '読み込みに時間がかかっています。このままお待ちください。' : '불러오는 데 시간이 걸리고 있습니다. 잠시만 기다려 주세요.';
+    root.before(note);
+    const mo = new MutationObserver(() => { if (!alive() || (root.innerText || '').trim()) { note.remove(); mo.disconnect(); } });
+    mo.observe(root, { childList: true, subtree: true, characterData: true });
+  }, 4000);
+}
 async function route() {
   cleanupTicketBoundaries();
   document.querySelector<HTMLDialogElement>('#productMenu[open]')?.close();
@@ -239,6 +254,7 @@ async function route() {
   const alive = () => my === gen;
   const [s, a, b] = seg();
   const root = $('page');
+  slowWatch(root, alive);
 
   /* 서비스 소개·FAQ는 앱 안의 도움말 문서로 (예전 마케팅 랜딩 대신) */
   if (s === 'about' || s === 'faq') {
