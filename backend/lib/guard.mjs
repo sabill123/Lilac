@@ -72,7 +72,10 @@ export function createPressure({ limitMb = Math.round(containerLimitMb() * 0.94)
   const timer = everyMs > 0 ? setInterval(check, everyMs) : null;
   timer?.unref?.();
   /* 무료 플랜은 메모리 그래프가 없어 로그로 남긴다(10분마다 한 줄) */
-  const reporter = everyMs > 0 && reportMs > 0 ? setInterval(() => { const m = process.memoryUsage(); log(`[lilac] 메모리 ${Math.round(m.rss / 1048576)}MB (힙 ${Math.round(m.heapUsed / 1048576)}MB, 최고 ${Math.round(peak)}MB, 기준 ${limitMb}MB${hot ? ', 압박 중' : ''})`); }, reportMs) : null;
+  const mbOf = (n) => Math.round(n / 1048576);
+  const report = () => { const m = process.memoryUsage(); log(`[lilac] 메모리 ${mbOf(m.rss)}MB (힙 ${mbOf(m.heapUsed)}/${mbOf(m.heapTotal)}MB, 버퍼 ${mbOf(m.external)}MB, 최고 ${Math.round(peak)}MB, 기준 ${limitMb}MB, arena ${process.env.MALLOC_ARENA_MAX || '기본'}${hot ? ', 압박 중' : ''})`); };
+  const reporter = everyMs > 0 && reportMs > 0 ? setInterval(report, reportMs) : null;
+  const early = everyMs > 0 && reportMs > 0 ? setTimeout(report, 90_000) : null; early?.unref?.();
   reporter?.unref?.();
   return { check, pressured: () => hot, count: () => { shed++; }, stats: () => ({ hot, peakMb: Math.round(peak), since: hot ? since : 0, shed }), limitMb, stop: () => { if (timer) clearInterval(timer); if (reporter) clearInterval(reporter); } };
 }

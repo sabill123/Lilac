@@ -1,3 +1,4 @@
+import './lib/arena.mjs'; // 맨 먼저: 필요하면 메모리 설정을 넣고 같은 명령으로 다시 시작한다
 import { withReleaseImages } from './lib/release-images.mjs';
 // Lilac demo backend v0.3
 // DB = 로컬 폴더(../db)의 JSON 파일. 데모용 단순 구현 (실서비스 보안 아님)
