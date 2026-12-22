@@ -27,7 +27,7 @@ import { syncReleases } from './lib/sync-releases.mjs';
 import { createLiveService } from './lib/live/service.mjs';
 import { unescapeHtml } from './lib/live/http.mjs';
 import { createCommunity } from './lib/community.mjs';
-import { edgeCache, createGate, createPressure, isHeavy } from './lib/guard.mjs';
+import { edgeCache, createGate, createPressure, isHeavy, containerLimitMb } from './lib/guard.mjs';
 import { createAiWriter } from './lib/ai-writer.mjs';
 import { fetchText as fetchPublicText } from './lib/live/http.mjs';
 import { createPersistence } from './lib/persist.mjs';
@@ -249,8 +249,10 @@ app.use(async (req, res, next) => {
 });
 /* ---------- 몰리는 요청 대비(backend/lib/guard.mjs) ----------
    공개 조회는 CDN이 대신 답하게 하고, 메모리가 한도에 가까우면 무거운 요청만 잠시 거절한다. */
-const pressure = createPressure({ limitMb: Number(process.env.LILAC_MEMORY_SHED_MB) || 430 });
-const uploadGate = createGate(Number(process.env.LILAC_UPLOAD_CONCURRENCY) || 2);
+const pressure = createPressure(Number(process.env.LILAC_MEMORY_SHED_MB) ? { limitMb: Number(process.env.LILAC_MEMORY_SHED_MB) } : {});
+/* 512MB 급 인스턴스에서는 사진이 든 본문을 한 번에 하나만 읽는다 */
+const uploadGate = createGate(Number(process.env.LILAC_UPLOAD_CONCURRENCY) || (containerLimitMb() <= 640 ? 1 : 2));
+console.log(`[lilac] 메모리 압박 기준 ${pressure.limitMb}MB (컨테이너 ${containerLimitMb()}MB)`);
 app.use(edgeCache());
 app.use((req, res, next) => {
   if (!pressure.pressured() || !isHeavy(req.method, securityPath(req))) return next();

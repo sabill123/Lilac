@@ -44,8 +44,9 @@
 무료 구성(Vercel Hobby · Render Free 512MB/CPU 0.1 · Neon Free)은 정액 0원이라 방문이 늘어도 요금이 붙지 않는다. 대신 한도를 넘으면 느려지거나 멈춘다. 그래서 원본 서버에 닿는 요청을 줄이는 쪽으로 막는다(`backend/lib/guard.mjs`, 검사 `tests/verify-traffic-guard.mjs`).
 
 - **공개 조회는 CDN이 대신 답한다.** 누가 불러도 같은 조회(`/api/live/home|artists|concerts|tickets|festivals|fanclubs|fanclub-list|artist|news|goods…`, `/api/community/galleries`, `/api/db/*`, 차트)에만 `Cache-Control: public, max-age=15, s-maxage=60~300` 과 `CDN-Cache-Control` 을 붙인다. 오류와 `{ error }` 응답, 글 목록·글 보기·계정·번역 도우미는 `no-store` 그대로다. 배포 뒤 `x-vercel-cache: HIT` 로 실제 적중을 확인한다. 로그인한 요청(Authorization 헤더)은 CDN이 저장하지 않고 원본으로 온다.
-- **사진이 든 큰 본문(8MB)은 동시에 2개만 읽는다**(`LILAC_UPLOAD_CONCURRENCY`). 넘치면 503 + `Retry-After: 5`.
-- **메모리 압박 시 무거운 요청만 잠시 거절한다.** RSS가 430MB(`LILAC_MEMORY_SHED_MB`)를 넘으면 글 올리기·글쓰기 도우미·검색·외부 조회에 503 + `Retry-After: 20`, 365MB 아래로 내려오면 풀린다. 글 읽기·목록·로그인·홈은 계속 답한다.
+- **사진이 든 큰 본문(8MB)은 512MB 인스턴스에서 한 번에 하나만 읽는다**(더 큰 인스턴스는 2개, `LILAC_UPLOAD_CONCURRENCY`). 넘치면 503 + `Retry-After: 5`.
+- **메모리 압박 시 무거운 요청만 잠시 거절한다.** RSS가 컨테이너 한도의 94%(512MB → 481MB, `LILAC_MEMORY_SHED_MB`로 변경)를 넘으면 글 올리기·글쓰기 도우미·검색·외부 조회에 503 + `Retry-After: 20`, 그 97%(467MB) 아래로 내려오면 풀린다. 글 읽기·목록·로그인·홈은 계속 답한다. 운영 인스턴스는 부팅 직후 색인 구축 때 434MB까지 쓰는 것을 확인했다(2026-12-22). 처음 기준 430MB는 평소 사용량보다 낮아 풀리지 않았으므로 고쳤다.
+- **메모리 기록**: 무료 플랜은 메모리 그래프가 없어 10분마다 `[lilac] 메모리 …MB` 한 줄을 로그에 남긴다.
 - **상태 확인**: `GET /api/admin/load`(헤더 `X-Lilac-Admin-Token`)가 메모리·최고 사용량·거절 건수·동시 업로드를 돌려준다. `/api/health` 에는 싣지 않는다.
 - **글쓰기 도우미(AI)**: `LILAC_AI_URL`·`LILAC_AI_KEY`·`LILAC_AI_MODEL` 이 모두 있을 때만 모델을 부른다(HTTPS, OpenAI 호환). 없으면 글의 틀만 만든다. 회원 20회/일·전체 400회/일(`LILAC_AI_DAILY_PER_USER`, `LILAC_AI_DAILY_TOTAL`)로 묶여 있어 하루 비용의 상한이 정해진다.
 - 로컬 시험(동시 40, 공개 조회 1,200건 + 7MB 업로드 동시 6건): 조회 전부 200, 업로드는 2건만 받고 나머지 거절, 최고 RSS 312MB. 운영 인스턴스(CPU 0.1)의 처리량을 보증하는 수치는 아니다.

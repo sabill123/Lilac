@@ -1,5 +1,5 @@
 /* 트래픽 보호 장치 검증 — CDN 캐시 대상, 큰 업로드 동시 제한, 메모리 압박 시 거절 */
-import { edgePolicy, edgeCache, createGate, createPressure, isHeavy } from '../backend/lib/guard.mjs';
+import { edgePolicy, edgeCache, createGate, createPressure, isHeavy, containerLimitMb } from '../backend/lib/guard.mjs';
 import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 let pass = 0, fail = 0;
@@ -32,8 +32,11 @@ let rss = 300 * 1048576; const logs = [];
 const pr = createPressure({ limitMb: 430, read: () => rss, everyMs: 0, log: (m) => logs.push(m) });
 check('한도 아래에서는 압박 아님', pr.check() === false);
 rss = 440 * 1048576; check('한도를 넘으면 압박', pr.check() === true && pr.pressured());
-rss = 400 * 1048576; check('조금 내려가도 바로 풀지 않는다(출렁임 방지)', pr.check() === true);
-rss = 350 * 1048576; check('85% 아래로 내려가면 풀린다', pr.check() === false && logs.length === 2);
+rss = 425 * 1048576; check('조금 내려가도 바로 풀지 않는다(출렁임 방지)', pr.check() === true);
+rss = 410 * 1048576; check('기준의 97% 아래로 내려가면 풀린다', pr.check() === false && logs.length === 2);
+check('컨테이너 한도: 512MB 는 그대로, 한도 없음·비현실적 값은 512MB 로 본다', containerLimitMb(() => 512 * 1048576) === 512 && containerLimitMb(() => 0) === 512 && containerLimitMb(() => 2 ** 62) === 512);
+const d = createPressure({ everyMs: 0, read: () => 434 * 1048576, log: () => {} });
+check('기본 기준은 한도의 94%이고, 운영 평소 사용량(434MB)에서는 압박이 아니다', d.limitMb === Math.round(containerLimitMb() * 0.94) && (d.limitMb < 481 || d.check() === false));
 check('최고 사용량을 기억한다', pr.stats().peakMb === 440);
 check('무거운 요청: 도우미·검색·글 올리기', isHeavy('POST', '/api/ai/writer') && isHeavy('GET', '/api/live/search') && isHeavy('POST', '/api/community/b/vaundy') && isHeavy('PUT', '/api/community/b/vaundy/3'));
 check('가벼운 요청은 계속 받는다: 글 읽기·목록·로그인·홈', !isHeavy('GET', '/api/community/b/vaundy') && !isHeavy('GET', '/api/community/b/vaundy/3') && !isHeavy('POST', '/api/auth/login') && !isHeavy('GET', '/api/live/home') && !isHeavy('GET', '/api/health'));
