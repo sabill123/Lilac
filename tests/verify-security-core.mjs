@@ -96,10 +96,10 @@ try {
     assert.ok(st.slice(0, 10).every((x) => x === 401) && st.slice(10).every((x) => x === 429), st.join(','));
   });
 
-  await check('signup capped at 5 created accounts per IP per hour', async () => {
+  await check('signup capped at 10 created accounts per IP per hour', async () => {
     const st = [];
-    for (let i = 0; i < 7; i++) st.push((await s1.req('/api/auth/signup', { method: 'POST', ip: '198.51.100.50', body: { email: `spam${i}@example.test`, name: 'S', password: 'spam-password-123' } })).status);
-    assert.deepEqual(st, [200, 200, 200, 200, 200, 429, 429]);
+    for (let i = 0; i < 12; i++) st.push((await s1.req('/api/auth/signup', { method: 'POST', ip: '198.51.100.50', body: { email: `spam${i}@example.test`, name: 'S', password: 'spam-password-123' } })).status);
+    assert.deepEqual(st, [...Array(10).fill(200), 429, 429]);
     const other = await s1.req('/api/auth/signup', { method: 'POST', ip: '198.51.100.51', body: { email: 'other@example.test', name: 'O', password: 'other-password-123' } });
     assert.equal(other.status, 200, 'control: another IP can still sign up');
   });
@@ -156,10 +156,10 @@ try {
     assert.ok(st.slice(30).every((x) => x === 429));
   });
 
-  await check('SSE capped at 3 concurrent streams per IP', async () => {
+  await check('SSE capped at 8 concurrent streams per IP', async () => {
     const open = [];
     try {
-      for (let i = 0; i < 3; i++) { const r = await fetch(`http://127.0.0.1:${s1.port}/api/live/stream`, { headers: { 'X-Forwarded-For': '198.51.100.30' } }); assert.equal(r.status, 200); open.push(r); }
+      for (let i = 0; i < 8; i++) { const r = await fetch(`http://127.0.0.1:${s1.port}/api/live/stream`, { headers: { 'X-Forwarded-For': '198.51.100.30' } }); assert.equal(r.status, 200); open.push(r); }
       const fourth = await fetch(`http://127.0.0.1:${s1.port}/api/live/stream`, { headers: { 'X-Forwarded-For': '198.51.100.30' } });
       assert.equal(fourth.status, 503); await fourth.text();
       const other = await fetch(`http://127.0.0.1:${s1.port}/api/live/stream`, { headers: { 'X-Forwarded-For': '198.51.100.31' } });

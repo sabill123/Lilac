@@ -28,7 +28,7 @@ import { syncReleases } from './lib/sync-releases.mjs';
 import { createLiveService } from './lib/live/service.mjs';
 import { unescapeHtml } from './lib/live/http.mjs';
 import { createCommunity } from './lib/community.mjs';
-import { edgeCache, createGate, createPressure, isHeavy, containerLimitMb } from './lib/guard.mjs';
+import { edgeCache, createGate, createPressure, isHeavy, containerLimitMb, createStreamSlots } from './lib/guard.mjs';
 import { createMetrics } from './lib/metrics.mjs';
 import { createAiWriter } from './lib/ai-writer.mjs';
 import { fetchText as fetchPublicText } from './lib/live/http.mjs';
@@ -259,26 +259,12 @@ app.use((req, res, next) => {
   res.set('Retry-After', '20');
   res.status(503).json({ error: '접속이 많아 잠시 후 다시 시도해 주세요', code: 'BUSY' });
 });
-/* ---------- 실시간 스트림(SSE) 연결 상한: 전체 300, IP당 3 ---------- */
-const SSE_MAX_TOTAL = 300;
-const SSE_MAX_PER_IP = 3;
-let sseTotal = 0;
-const ssePerIp = new Map();
+/* ---------- 실시간 스트림(SSE) 연결 상한: 전체 300, 방문자당 8, 연결 하나는 최대 3분 ----------
+   방문자당 8: 통신사 공유 IP(여러 사람이 한 주소)와 새로 고침으로 잠시 남는 연결을 감안한 값 */
+const streamSlots = createStreamSlots({ maxTotal: 300, maxPerKey: 8, ttlMs: Number(process.env.LILAC_SSE_MAX_MS) || 3 * 60_000 });
 app.use('/api/live/stream', (req, res, next) => {
   if (req.method !== 'GET') return next();
-  const ip = clientIp(req);
-  const n = ssePerIp.get(ip) || 0;
-  if (sseTotal >= SSE_MAX_TOTAL || n >= SSE_MAX_PER_IP) { res.set('Retry-After', '30'); return res.status(503).json({ error: '실시간 연결이 너무 많습니다', code: 'STREAM_LIMIT' }); }
-  sseTotal++;
-  ssePerIp.set(ip, n + 1);
-  let done = false;
-  const rel = () => {
-    if (done) return; done = true; sseTotal = Math.max(0, sseTotal - 1);
-    const c = (ssePerIp.get(ip) || 1) - 1;
-    if (c <= 0) ssePerIp.delete(ip); else ssePerIp.set(ip, c);
-  };
-  res.once('close', rel);
-  req.once('close', rel);
+  if (!streamSlots.enter(clientIp(req), req, res)) { res.set('Retry-After', '30'); return res.status(503).json({ error: '실시간 연결이 너무 많습니다', code: 'STREAM_LIMIT' }); }
   next();
 });
 app.use(cors({ origin: (origin, cb) => cb(null, origin || false), methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', 'X-Lilac-Admin-Token'] }));
@@ -1578,7 +1564,8 @@ const publicUser = (u) => u && ({
 });
 
 /* 가입: IP당 1시간 5계정, 전체 1시간 100계정 (만든 계정 수 기준) */
-const signupPerIp = makeWindowLimiter({ windowMs: 60 * 60_000, max: 5 });
+/* 통신사 공유 IP 에서는 여러 사람이 한 주소로 보인다. 한 시간 10건까지 받고, 전체 상한이 따로 막는다 */
+const signupPerIp = makeWindowLimiter({ windowMs: 60 * 60_000, max: 10 });
 const signupPerPeer = makeWindowLimiter({ windowMs: 60 * 60_000, max: 60 });
 const signupGlobal = makeWindowLimiter({ windowMs: 60 * 60_000, max: Number(process.env.LILAC_SIGNUP_GLOBAL_PER_HOUR) || 100, cap: 1 });
 app.post('/api/auth/signup', async (req, res) => {

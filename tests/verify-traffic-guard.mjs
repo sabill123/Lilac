@@ -1,5 +1,5 @@
 /* 트래픽 보호 장치 검증 — CDN 캐시 대상, 큰 업로드 동시 제한, 메모리 압박 시 거절 */
-import { edgePolicy, edgeCache, createGate, createPressure, isHeavy, containerLimitMb } from '../backend/lib/guard.mjs';
+import { edgePolicy, edgeCache, createGate, createPressure, isHeavy, containerLimitMb, createStreamSlots } from '../backend/lib/guard.mjs';
 import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 let pass = 0, fail = 0;
@@ -44,5 +44,22 @@ const src = readFileSync(new URL('../backend/server.mjs', import.meta.url), 'utf
 check('서버가 캐시·압박·업로드 제한을 실제로 건다', src.includes('app.use(edgeCache())') && src.includes('pressure.pressured()') && (src.match(/return largeBody\(req, res, next\)/g) || []).length === 2 && !/return jsonLarge\(req, res, next\);\n    \}/.test(src));
 check('작은 글은 업로드 제한을 거치지 않는다', /len <= 262144\) return jsonLarge/.test(src));
 check('부하 상태는 관리 경로에만 있다', src.includes("app.get('/api/admin/load'") && !/api\/health'[^\n]*memoryUsage/.test(src));
+
+/* 실시간 연결 자리: 닫힘 신호가 오지 않아도(프록시가 연결을 붙잡아도) 시간이 지나면 자리가 빈다 */
+{
+  const mk = () => { const r = new EventEmitter(); r.ended = false; r.end = () => { r.ended = true; }; return r; };
+  const slots = createStreamSlots({ maxTotal: 3, maxPerKey: 2, ttlMs: 60 });
+  const a1 = mk(), a2 = mk(), a3 = mk(), b1 = mk(), b2 = mk();
+  check('방문자당 상한까지 받는다', slots.enter('a', mk(), a1) && slots.enter('a', mk(), a2) && slots.count('a') === 2);
+  check('같은 방문자의 다음 연결은 거절', slots.enter('a', mk(), a3) === false && slots.total === 2);
+  check('다른 방문자는 받는다', slots.enter('b', mk(), b1) && slots.total === 3);
+  check('전체 상한을 넘으면 거절', slots.enter('c', mk(), b2) === false);
+  a1.emit('close'); a1.emit('close');
+  check('닫히면 자리가 한 번만 빈다', slots.count('a') === 1 && slots.total === 2);
+  await new Promise((r) => setTimeout(r, 120));
+  check('닫힘 신호가 없어도 최대 유지 시간이 지나면 서버가 끝내고 자리를 비운다', slots.total === 0 && slots.count('a') === 0 && a2.ended && b1.ended);
+  a2.emit('close'); b1.emit('close');
+  check('늦게 온 닫힘 신호로 자리 수가 음수가 되지 않는다', slots.total === 0 && slots.enter('a', mk(), mk()) && slots.total === 1);
+}
 console.log(`${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

@@ -86,3 +86,34 @@ export function isHeavy(method, path) {
   if (/^\/api\/community\/b\//.test(path)) return method === 'POST' || method === 'PUT';
   return true;
 }
+
+/* ---------- 실시간 스트림(SSE) 자리 관리 ----------
+   앞단 프록시(Render·Vercel)는 방문자가 떠나도 서버 쪽 연결을 한동안 열어 둔다. 닫힘 신호만 믿으면
+   떠난 사람의 자리가 계속 남아 상한이 차고, 그 뒤로는 아무도 붙지 못한다.
+   그래서 연결마다 최대 유지 시간을 두고 서버가 먼저 끝낸다. 화면(EventSource)은 끊기면 스스로 다시 붙는다. */
+export function createStreamSlots({ maxTotal = 300, maxPerKey = 8, ttlMs = 3 * 60_000 } = {}) {
+  let total = 0;
+  const perKey = new Map();
+  return {
+    get total() { return total; },
+    count: (key) => perKey.get(key) || 0,
+    /** 자리가 없으면 false. 있으면 잡고, 닫히거나 시간이 지나면 한 번만 놓는다 */
+    enter(key, req, res) {
+      const n = perKey.get(key) || 0;
+      if (total >= maxTotal || n >= maxPerKey) return false;
+      total++; perKey.set(key, n + 1);
+      let done = false, timer = null;
+      const release = () => {
+        if (done) return; done = true; clearTimeout(timer);
+        total = Math.max(0, total - 1);
+        const c = (perKey.get(key) || 1) - 1;
+        if (c <= 0) perKey.delete(key); else perKey.set(key, c);
+      };
+      timer = setTimeout(() => { try { res.end(); } catch { /* 이미 닫힘 */ } release(); }, ttlMs);
+      timer.unref?.();
+      res.once('close', release);
+      req.once('close', release);
+      return true;
+    },
+  };
+}
