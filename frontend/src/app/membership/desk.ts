@@ -46,7 +46,7 @@ export function cover(id: string, name: string, club: string, photo?: string | n
   const g = guide(id);
   const poster = picture(g?.photo || photo);
   const t = compact ? 'b' : 'h1';
-  return `<div class="me-art" data-band="${esc(id)}" translate="no">${poster}<div class="me-by"><span>${esc(name)}</span><${t}>${esc(club)}</${t}></div></div>`;
+  return `<div class="me-art" data-band="${esc(id)}" translate="no">${poster}<div class="me-by"><span>${esc(name)}</span><${t} data-content-original>${esc(club)}</${t}></div></div>`;
 }
 type Row = {
   artistId: string;
