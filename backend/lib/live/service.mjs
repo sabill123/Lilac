@@ -2040,14 +2040,19 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
     app.get('/api/live/home', wrap((req) => home({ edition: ed(req.query.edition) })));
     app.get('/api/live/search', wrap((req) => search({ q: req.query.q, edition: ed(req.query.edition) })));
     app.get('/api/live/artists', wrap((req) => artists({ edition: ed(req.query.edition) })));
+    /* 여러 아이디 받기. ?id=a&id=b (권장) 또는 ?ids=a,b.
+       ids= 는 앞단 프록시(Vercel)가 쉼표를 %2C로 바꿔 보내면 아이디 하나로 읽히므로, 화면은 id= 반복을 쓴다. */
+    const batchIds=(req)=>{
+      const bad=()=>Object.assign(new Error('invalid artist ids'),{status:400});
+      if(req.query.id!==undefined){ const list=[].concat(req.query.id); if(req.query.ids!==undefined||list.some(v=>typeof v!=='string'))throw bad(); return list; }
+      if(Array.isArray(req.query.ids))throw bad();
+      const raw=req.originalUrl?.match(/[?&]ids=([^&]*)/)?.[1];
+      try {return raw===undefined?(typeof req.query.ids==='string'?req.query.ids.split(','):[]):raw.split(',').map(decodeURIComponent);}catch{throw bad();}
+    };
     app.get('/api/live/portraits', async (req,res) => {
       res.set('Cache-Control','private, no-store');
       try {
-        if(Array.isArray(req.query.ids))throw Object.assign(new Error('invalid artist ids'),{status:400});
-        const raw=req.originalUrl?.match(/[?&]ids=([^&]*)/)?.[1];
-        let ids;
-        try {ids=raw===undefined?(typeof req.query.ids==='string'?req.query.ids.split(','):[]):raw.split(',').map(decodeURIComponent);}catch{throw Object.assign(new Error('invalid artist ids'),{status:400});}
-        res.json(await portraitBatch(ids));
+        res.json(await portraitBatch(batchIds(req)));
       }
       catch(e) { res.status([400,404].includes(e.status)?e.status:502).json({error:e.status===404?'unknown artist':e.status===400?'invalid artist ids':'portrait unavailable'}); }
     });
@@ -2055,11 +2060,8 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
     app.get('/api/live/display-names', async (req,res) => {
       res.set('Cache-Control','private, no-store');
       try {
-        if(Array.isArray(req.query.ids)||Array.isArray(req.query.locale))throw Object.assign(new Error('invalid artist ids'),{status:400});
-        const raw=req.originalUrl?.match(/[?&]ids=([^&]*)/)?.[1];
-        let ids;
-        try {ids=raw===undefined?(typeof req.query.ids==='string'?req.query.ids.split(','):[]):raw.split(',').map(decodeURIComponent);}catch{throw Object.assign(new Error('invalid artist ids'),{status:400});}
-        res.json(await displayNameBatch(String(req.query.locale||''),ids));
+        if(Array.isArray(req.query.locale))throw Object.assign(new Error('invalid artist ids'),{status:400});
+        res.json(await displayNameBatch(String(req.query.locale||''),batchIds(req)));
       }
       catch(e) { res.status([400,404].includes(e.status)?e.status:502).json({error:e.status===404?'unknown artist':e.status===400?e.message:'display names unavailable'}); }
     });

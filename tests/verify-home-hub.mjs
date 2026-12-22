@@ -16,7 +16,7 @@ const MUTATION = process.env.HOME_HUB_MUTATION || '';
 const MUTATIONS = {
   'hydrate: chunks of 20 instead of 12': ['Math.ceil(missing.length/12)},(_,i)=>missing.slice(i*12,i*12+12)', 'Math.ceil(missing.length/20)},(_,i)=>missing.slice(i*20,i*20+20)'],
   'hydrate: re-request already verified ids': ['const missing=ids.filter(', 'const missing=ids.filter(()=>true)||ids.filter('],
-  'hydrate: ids not URL-encoded': ['chunks[at].map(encodeURIComponent).join(\',\')', 'chunks[at].join(\',\')'],
+  'hydrate: ids not URL-encoded': ['chunks[at].map(id=>\'id=\'+encodeURIComponent(id)).join(\'&\')', 'chunks[at].map(id=>\'id=\'+id).join(\'&\')'],
   'hydrate: merge portraits for a different artistId': ['&&x.portrait?.artistId===x.id', ''],
   'hydrate: stale hydrate may remount': ['if(!alive()||parent.signal.aborted||homeAbort!==parent)return;', 'if(!alive())return;'],
   'hydrate: paused state not restored': ['if(paused)root.querySelector', 'if(false)root.querySelector'],
@@ -46,8 +46,8 @@ const modules = {
   '../../api': { api: async (url, opts) => {
     calls.push(url);
     if (url.includes('/home?')) { if (gate) { const p = gate; gate = null; return p.promise; } return homeData; }
-    if (url.startsWith('/api/live/portraits?ids=')) {
-      const req = { url, opts, ids: url.slice('/api/live/portraits?ids='.length).split(',').map(decodeURIComponent), gate: deferred() };
+    if (url.startsWith('/api/live/portraits?')) {
+      const req = { url, opts, ids: new URLSearchParams(url.slice('/api/live/portraits?'.length)).getAll('id'), gate: deferred() };
       portraitReqs.push(req); inflight++; maxInflight = Math.max(maxInflight, inflight);
       try { return await req.gate.promise; } finally { inflight--; }
     }
@@ -124,7 +124,7 @@ const pool = (n, valid = 0) => ({ ...empty(), edition: 'all', visiting: [{ id: '
   artists: Array.from({ length: n }, (_, i) => ({ id: idOf(i), name: 'N' + i, ...(i < valid ? { portrait: fresh(idOf(i)) } : {}) })),
   coverReleases: Array.from({ length: n }, (_, i) => rel('r' + i, idOf(i))) });
 await check('hydrate: only top 16 candidates, missing ids in <=12 batches, never requesting the long tail',async()=>{
- homeData=pool(70,5);const ids=realCover.coverCandidateIds(homeData);assert.equal(ids.length,16);await home.renderHome(root,()=>true);await flush();assert.equal(portraitReqs.length,1);assert.equal(maxInflight,1);for(const r of portraitReqs)r.gate.resolve({items:r.ids.map(id=>({id,portrait:fresh(id)}))});await flush();const requested=portraitReqs.flatMap(r=>r.ids);assert.equal(requested.length,11);assert.ok(portraitReqs.every(r=>r.ids.length<=12));assert.deepEqual([...requested].sort(),JSON.parse(JSON.stringify(ids)).slice(5).sort());assert.equal(new Set(requested).size,requested.length);for(const r of portraitReqs){assert.equal(r.url.split('?ids=')[1].split(',').length,r.ids.length);assert.ok(r.opts.signal&&!r.opts.signal.aborted)}assert.ok(requested.includes('id,10')&&requested.includes('id/11&x'));assert.ok(!requested.some(id=>['id0','id1','id2','id3','id4','id16','id69'].includes(id)));
+ homeData=pool(70,5);const ids=realCover.coverCandidateIds(homeData);assert.equal(ids.length,16);await home.renderHome(root,()=>true);await flush();assert.equal(portraitReqs.length,1);assert.equal(maxInflight,1);for(const r of portraitReqs)r.gate.resolve({items:r.ids.map(id=>({id,portrait:fresh(id)}))});await flush();const requested=portraitReqs.flatMap(r=>r.ids);assert.equal(requested.length,11);assert.ok(portraitReqs.every(r=>r.ids.length<=12));assert.deepEqual([...requested].sort(),JSON.parse(JSON.stringify(ids)).slice(5).sort());assert.equal(new Set(requested).size,requested.length);for(const r of portraitReqs){assert.equal(r.url.split('?')[1].split('&').length,r.ids.length);assert.ok(!r.url.includes(','));assert.ok(r.opts.signal&&!r.opts.signal.aborted)}assert.ok(requested.includes('id,10')&&requested.includes('id/11&x'));assert.ok(!requested.some(id=>['id0','id1','id2','id3','id4','id16','id69'].includes(id)));
 });
 await check('hydrate: partial failure and wrong identities stay rejected, single remount preserves pause',async()=>{
  homeData=pool(20,0);await home.renderHome(root,()=>true);await flush();assert.match(root.innerHTML,/class="cover-empty" data-pending="true"/);home.leaveHome();await flush();portraitReqs.length=0;

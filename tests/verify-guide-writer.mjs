@@ -75,6 +75,16 @@ check('익명 글은 시리즈로 글쓴이를 드러내지 않는다', (await c
 const mine = await cm.mine(req('a'));
 check('내 글 목록에는 내 글만', mine.items.length >= 3 && mine.items.every((x) => !x.title.includes('남의')));
 check('비로그인은 내 글 목록 401', (await err(cm.mine(req(null))))?.status === 401);
+/* 내 글 통째로 복사: 쓴 사람만 본문·태그·출처·사진 목록을 받는다 */
+{
+  const first = mine.items[0];
+  const full = await cm.mineOne(first.board, first.no, req('a'));
+  check('내 글 하나를 통째로 받는다(제목·본문·태그·사진 목록)', full.title === first.title && typeof full.body === 'string' && Array.isArray(full.tags) && Array.isArray(full.images) && full.fmt === first.fmt);
+  check('익명으로 쓴 내 글도 본인은 복사할 수 있다', (await cm.mineOne('vaundy', anonNo, req('a'))).title === '익명 글');
+  check('남의 글은 통째 복사 불가(404)', (await err(cm.mineOne(first.board, first.no, req('b'))))?.status === 404);
+  check('비로그인은 통째 복사 401', (await err(cm.mineOne(first.board, first.no, req(null))))?.status === 401);
+  check('없는 게시판·번호는 404', (await err(cm.mineOne('no-such-board', 1, req('a'))))?.status === 404 && (await err(cm.mineOne(first.board, 99999, req('a'))))?.status === 404);
+}
 check('없는 게시판·글은 null', (await cm.peek('nope', 1)) === null && (await cm.peek('vaundy', 999)) === null);
 
 // 글쓰기 도우미: 설정

@@ -67,6 +67,7 @@ export function mountEditor(host: HTMLElement, o: EditorOpts) {
       <div class="ed-ai-pane" data-pane="style" hidden>
         <p>${L('예전에 쓴 글이나 참고할 글의 구성과 말투를 그대로 따라 새 글을 씁니다. 내용은 아래 메모에서만 가져옵니다.', '過去の記事や参考記事の構成と文体に合わせて新しい記事を書きます。内容は下のメモだけを使います。')}</p>
         <select data-ai-mine aria-label="${L('내 글에서 고르기', '自分の記事から選ぶ')}"><option value="">${L('내 글에서 고르기', '自分の記事から選ぶ')}</option></select>
+        <button type="button" class="btn btn-line ed-ai-copy" data-ai-copy disabled>${L('고른 내 글을 통째로 복사해 새 글로', '選んだ記事をそのまま複製して新規作成')}</button>
         <input type="url" inputmode="url" data-ai-url maxlength="500" placeholder="${L('또는 글 주소 (https://…)', 'または記事のURL (https://…)')}" aria-label="${L('글 주소', '記事のURL')}">
         <textarea data-ai-sample rows="3" maxlength="6000" placeholder="${L('또는 글 내용을 복사해 붙여 넣기', 'または記事の本文を貼り付け')}"></textarea>
         <textarea data-ai-notes="style" rows="3" maxlength="4000" placeholder="${L('이번 글에 넣을 내용 메모', '今回の記事に入れる内容のメモ')}"></textarea>
@@ -276,7 +277,7 @@ export function mountEditor(host: HTMLElement, o: EditorOpts) {
     body.classList.toggle('is-empty', empty);
     if (!body.firstChild) body.innerHTML = '<p><br></p>';
     const n = markup(true).length;
-    count.textContent = `${n.toLocaleString()} / ${BODY_MAX.toLocaleString()}${L('자', '字')} · ${L('사진', '画像')} ${pics.size}/${PIC_MAX}`;
+    count.innerHTML = `${n.toLocaleString()}${L('자', '字')}<span class="ed-max"> / ${BODY_MAX.toLocaleString()}</span> · ${L('사진', '画像')} ${pics.size}/${PIC_MAX}`;
     count.classList.toggle('is-over', n > BODY_MAX);
   }
   function store() {
@@ -433,6 +434,27 @@ export function mountEditor(host: HTMLElement, o: EditorOpts) {
   }).catch(() => { /* 조회 실패는 기본 화면 유지 */ });
   ai.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') e.preventDefault(); });
   title.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); body.focus(); } });
+  /* 내 글 통째로 복사: 본문·사진·태그·출처를 그대로 새 글에 옮긴다(AI를 쓰지 않는다). 사진은 새 글의 사진으로 다시 담는다. */
+  const copyBtn = ai.querySelector<HTMLButtonElement>('[data-ai-copy]')!, mineSel = ai.querySelector<HTMLSelectElement>('[data-ai-mine]')!;
+  mineSel.addEventListener('change', () => { copyBtn.disabled = !mineSel.value; });
+  copyBtn.addEventListener('click', async () => {
+    if (aiBusy || busy || !mineSel.value) return;
+    const [bd, no] = mineSel.value.split('/');
+    aiBusy = true; copyBtn.disabled = true; say(L('글을 불러오는 중입니다.', '記事を読み込んでいます。'));
+    try {
+      const r = await api(`/api/community/mine/${encodeURIComponent(bd)}/${encodeURIComponent(no)}`) as { title: string; head: string; body: string; tags: string[]; series: string; meta: { region?: string; source?: string }; images: { src: string }[] };
+      const copied: Entry[] = []; let lost = 0;
+      for (const im of (r.images || []).slice(0, PIC_MAX)) {
+        try { const blob = await (await fetch(im.src, { credentials: 'same-origin' })).blob(); const p = await o.toPic(new File([blob], 'copy.jpg', { type: blob.type || 'image/jpeg' })); copied.push({ kind: 'new', ...p }); } catch { lost++; }
+      }
+      before = snapshot();
+      load({ ...before, title: r.title, head: o.heads.includes(r.head) ? r.head : before.head, body: r.body, pics: copied, tags: r.tags || [], series: r.series || '', region: r.meta?.region || '', source: r.meta?.source || '', checked: '' });
+      changed();
+      say(L('내 글을 그대로 복사했습니다. 제목과 금액·날짜를 이번 내용으로 고친 뒤 올려 주세요. 확인한 날은 비워 두었습니다.', '記事をそのまま複製しました。タイトルと金額・日付を今回の内容に直してから投稿してください。確認日は空にしてあります。') + (lost ? L(` 사진 ${lost}장은 옮기지 못했습니다.`, ` 画像${lost}枚は移せませんでした。`) : ''), true);
+      body.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    } catch (x) { say((x as Error).message || L('글을 불러오지 못했습니다.', '記事を読み込めませんでした。')); }
+    aiBusy = false; copyBtn.disabled = !mineSel.value;
+  });
   ai.querySelectorAll<HTMLElement>('[data-ai-run]').forEach((b) => b.addEventListener('click', () => void runAi(b.dataset.aiRun!, b)));
   ai.querySelector<HTMLInputElement>('[data-ai-files]')!.addEventListener('change', (e) => { const inp = e.target as HTMLInputElement; const list = Array.from(inp.files || []); inp.value = ''; if (list.length) void runAi('photos', inp, list); });
 

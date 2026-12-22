@@ -195,7 +195,7 @@ async function hydrateCover(root:HTMLElement,d:HomeData,parent:AbortController,a
   const chunks=Array.from({length:Math.ceil(missing.length/12)},(_,i)=>missing.slice(i*12,i*12+12));
   const responses:{items?:{id:string;portrait?:ArtistLite['portrait']}[]}[]=new Array(chunks.length);
   let cursor=0;
-  const worker=async()=>{while(cursor<chunks.length&&!parent.signal.aborted){const at=cursor++;try{responses[at]=await api('/api/live/portraits?ids='+chunks[at].map(encodeURIComponent).join(','),{signal:parent.signal});}catch{responses[at]={items:[]};}}};
+  const worker=async()=>{while(cursor<chunks.length&&!parent.signal.aborted){const at=cursor++;try{responses[at]=await api('/api/live/portraits?'+chunks[at].map(id=>'id='+encodeURIComponent(id)).join('&'),{signal:parent.signal});}catch{responses[at]={items:[]};}}};
   await Promise.all(Array.from({length:Math.min(3,chunks.length)},()=>worker()));
   const result={items:responses.flatMap(r=>r?.items||[])};
   if(!alive()||parent.signal.aborted||homeAbort!==parent)return;

@@ -163,6 +163,8 @@
 .ed-ai-pane textarea, .ed-ai-pane input[type="url"], .ed-ai-pane select { width: 100%; min-height: 46px; padding: 12px 14px; border: 0; border-radius: 10px; background: var(--zn-card); color: var(--zn-ink); font: inherit; font-size: 15px; line-height: 1.6; resize: vertical; }
 .ed-ai-pane :is(textarea, input, select):focus-visible { outline: 2px solid var(--zn-ink); outline-offset: 1px; }
 .ed-ai-go { justify-self: start; min-height: 46px; cursor: pointer; }
+.ed-ai-copy { justify-self: start; min-height: 46px; }
+.ed-ai-copy:disabled { opacity: .45; cursor: default; }
 .ed-ai-row, .ed-ai-titles { display: flex; flex-wrap: wrap; gap: 8px; }
 .ed-ai-pane .ed-chip { background: var(--zn-card); }
 .ed-ai-title { min-height: 44px; padding: 8px 16px; border: 0; border-radius: 12px; background: var(--zn-card); color: var(--zn-ink); font: inherit; font-size: 15px; font-weight: 700; text-align: left; cursor: pointer; }
@@ -197,6 +199,11 @@
 @media (max-width: 640px) {
   #page .ed-bar { bottom: calc(var(--ed-bottom, 0px) + 76px + env(safe-area-inset-bottom, 0px)); flex-wrap: nowrap; gap: 8px; padding: 8px 10px; }
   #page .ed-bar .ed-count, #page .ed-bar .ed-status { font-size: 11.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #page .ed-bar { flex-wrap: wrap; row-gap: 2px; }
+  #page .ed-bar .ed-status { flex: 1 1 100%; }
+  #page .ed-bar .ed-status:empty, #page .ed-bar .ed-max { display: none; }
+  #page .ed-bar .ed-count { flex: 0 1 auto; }
+  #page .ed-bar .switch { flex: none; white-space: nowrap; }
   #page .ed-bar .sp { flex: 1 1 0; min-width: 0; }
   #page .ed-bar .btn { padding-inline: 14px; flex: none; }
 }

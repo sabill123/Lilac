@@ -424,6 +424,16 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
     return { items: items.sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 30) };
   }
   /* 공개된 글의 본문만 읽는다(조회수는 올리지 않는다) */
+  /* 내 글 하나를 통째로(본문·사진·태그·출처) 돌려준다. 새 글로 복사할 때 쓴다. 쓴 사람 본인만 받을 수 있고 조회수는 올리지 않는다. */
+  async function mineOne(boardId, no, req) {
+    const user = await currentUser(req);
+    if (!user) throw fail(401, 'UNAUTHENTICATED', '로그인이 필요합니다');
+    if (!(await boardInfo(boardId))) throw fail(404, 'NO_BOARD', '없는 갤러리입니다');
+    const p = (await loadBoard(boardId)).posts.find((x) => x.no === Number(no) && !x.del);
+    if (!p || p.uid !== user.id) throw fail(404, 'NO_POST', '내 글에서 찾지 못했습니다');
+    return { board: boardId, no: p.no, title: p.title, head: p.head || '', body: p.body || '', fmt: p.fmt || 1, tags: p.tags || [], series: p.series || '', meta: p.meta || {}, images: (p.images || []).map((x) => ({ src: `/api/community/img/${x.f}`, w: x.w, h: x.h })) };
+  }
+
   async function peek(boardId, no) {
     if (!(await boardInfo(boardId))) return null;
     const p = (await loadBoard(boardId)).posts.find((x) => x.no === Number(no) && !x.del);
@@ -840,6 +850,7 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
     const ed = (v) => (['kr', 'jp', 'all'].includes(v) ? v : 'kr');
     app.get('/api/community/hub', wrap((req) => hub({ edition: ed(req.query.edition) })));
     app.get('/api/community/mine', wrap((req) => mine(req)));
+    app.get('/api/community/mine/:board/:no', wrap((req) => mineOne(req.params.board, req.params.no, req)));
     app.get('/api/community/galleries', wrap((req) => galleries({ edition: ed(req.query.edition) })));
     app.get('/api/community/b/:board', wrap((req) => list(req.params.board, { page: req.query.page, head: String(req.query.head || ''), mode: String(req.query.mode || 'all'), q: String(req.query.q || ''), field: String(req.query.field || 'all') })));
     const tap = (kind, fn) => async (req) => { const r = await fn(req); try { onActivity({ key: `${kind}:${req.params.board}`, board: req.params.board, kind }); } catch { /* 알림 실패는 무시 */ } return r; };
@@ -878,5 +889,5 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
     app.get('/api/social/mine', wrap((req) => myLikes(req)));
   }
 
-  return { register, hub, galleries, list, view, write, edit, mine, peek, remove, vote, comments, addComment, removeComment, report, lookup, like, comment, target, socialKey, purgeUser, flushViews };
+  return { register, hub, galleries, list, view, write, edit, mine, mineOne, peek, remove, vote, comments, addComment, removeComment, report, lookup, like, comment, target, socialKey, purgeUser, flushViews };
 }

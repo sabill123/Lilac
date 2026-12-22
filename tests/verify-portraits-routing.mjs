@@ -16,6 +16,10 @@ try{
  assert.equal(one.status,200);assert.equal(two.status,200);assert.equal(calls.length,6);assert.equal(peak,3);
  assert.ok(calls.every(x=>x.officialUrl===`https://artist${x.artistId.split('-')[1]}.example/`));assert.ok(calls.every(x=>x.names.includes('Artist '+x.artistId.split('-')[1])));
  assert.ok(one.body.items.every(x=>x.portrait.artistId===x.id));
+ /* 프록시가 쉼표를 %2C로 바꿔도 되도록 ?id=a&id=b 형식도 받는다 */
+ {const rep=await get({id:['artist-1','artist-2']},'/api/live/portraits?id=artist-1&id=artist-2');assert.equal(rep.status,200);assert.deepEqual(rep.body.items.map(x=>x.id),['artist-1','artist-2']);assert.equal(calls.length,6);
+  assert.equal((await get({id:'artist-3'},'/api/live/portraits?id=artist-3')).body.items[0].id,'artist-3');
+  assert.equal((await get({id:['artist-0','unknown']})).status,404);assert.equal((await get({id:['artist-0'],ids:'artist-1'})).status,400);assert.equal((await get({id:[{x:1}]})).status,400);assert.equal((await get({id:Array(13).fill('artist-0')})).status,400);}
  const initial=one.body.items[0].portrait.checkedAt;await get({ids:'artist-0'});assert.equal(calls.length,6);
  Date.now=()=>realNow()+2*86400000;fail=true;const stale=await get({ids:'artist-0'});assert.equal(stale.body.items[0].portrait,null);assert.equal(calls.length,7);
  await get({ids:'artist-0'});assert.equal(calls.length,7);await flushAllKv();
