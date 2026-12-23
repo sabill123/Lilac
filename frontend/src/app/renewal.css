@@ -155,7 +155,7 @@ a.pg-b:hover { background: var(--rn-bg-3); color: var(--rn-ink); }
 .fb-tools button,.fb-seg button,.fb-search button {display:grid;place-items:center;border:0;background:none;color:var(--rn-ink-3);width:44px;height:44px;padding:0;flex:none}
 .fb-tools button[data-copy-gal] {margin-left:auto;margin-right:-18px}
 .fb-seg [aria-pressed=true],.fb-tools button:hover,.fb-seg button:hover,.fb-search button:hover {color:var(--rn-ink);background:var(--rn-bg-2);border-radius:var(--rn-r-s)}
-.fb .btn.btn-solid {min-height:44px;padding-inline:16px;background:var(--rn-ink);color:var(--paper);border-radius:var(--rn-r-m);white-space:nowrap}
+.fb .btn.btn-solid {min-height:44px;padding-inline:16px;background:var(--rn-ink);color:#fff;border-radius:var(--rn-r-m);white-space:nowrap}
 .fb .btn.btn-solid:hover {background:var(--rn-lilac-ink)}
 .fb-layout {display:grid;grid-template-columns:minmax(0,1fr) minmax(255px,26%);gap:clamp(28px,4vw,64px);margin-top:16px;align-items:start}
 .fb-main,.fb-side,.hw-results,.hwb,.fb-post-main>div {min-width:0}
@@ -199,7 +199,7 @@ a.pg-b:hover { background: var(--rn-bg-3); color: var(--rn-ink); }
 [data-th=mga] .fb-portrait {width:32%;right:5%;top:7%;height:100%}
 [data-th=mga] .portrait-img {clip-path:url('#apple-shape')}
 [data-th=mga] .fb-portrait::before {content:'';position:absolute;left:50%;top:0;width:16%;height:16%;background:var(--apple-stem);border-radius:100% 0;transform:rotate(6deg)}
-[data-th=bts] .fb-id.portrait,[data-th=ado] .fb-id.portrait,[data-th=kinggnu] .fb-id.portrait {background:var(--th-deep);color:var(--paper)}
+[data-th=bts] .fb-id.portrait,[data-th=ado] .fb-id.portrait,[data-th=kinggnu] .fb-id.portrait {background:var(--th-deep);color:#fff}
 [data-th=bts] .fb-portrait,[data-th=aespa] .fb-portrait {clip-path:polygon(0 0,49% 12%,49% 88%,0 100%,0 0,51% 0,51% 12%,100% 0,100% 100%,51% 88%,51% 0)}
 :is([data-th=bts],[data-th=ado],[data-th=kinggnu]) .fb-id a:hover {color:var(--th-soft)}
 :is([data-th=yoasobi],[data-th=riize],[data-th=enhypen],[data-th=vaundy]) .fb-portrait {clip-path:polygon(22% 0,100% 0,100% 100%,0 100%)}
@@ -269,7 +269,7 @@ a.pg-b:hover { background: var(--rn-bg-3); color: var(--rn-ink); }
 .ah-howto {margin-top:36px}
 .artist-hub .ah-nav button {border-radius:0}
 .artist-hub .ah-nav button[aria-current=true] {color:var(--th-ink);background:none;box-shadow:inset 0 -3px var(--th)}
-.artist-hub .ah-hero.is-photo .ah-shade {background:linear-gradient(0deg,color-mix(in srgb,var(--th-deep) 90%, transparent),transparent 85%)}
+.artist-hub .ah-hero.is-photo .ah-shade {background:linear-gradient(0deg,color-mix(in srgb,var(--th-deep) 92%, transparent),color-mix(in srgb,var(--th-deep) 64%, transparent) 44%,transparent 88%)}
 .artist-hub .ah-hero.is-soft {background:var(--th-soft)}
 .artist-hub .ah-copy .ah-alt {line-height:1.5}
 #page .h-shortcuts {display:flex;flex-wrap:wrap;border-block:var(--forum-rule);gap:0 28px}
@@ -436,13 +436,15 @@ a.pg-b:hover { background: var(--rn-bg-3); color: var(--rn-ink); }
 .fb .fb-refs {padding-inline:0;background:none;border-top:var(--forum-rule);border-radius:0}
 .fb .fb-ref {box-shadow:none;border-radius:0;border-bottom:var(--forum-rule)}
 .fb .fb-ref .src-k {font-size:13px;color:var(--rn-lilac-ink)}
-#page .assistance {border:0;border-radius:0;box-shadow:none;background:var(--paper);padding:0;margin-top:20px}
+#page .assistance {border:0;border-radius:0;box-shadow:none;background:#fff;padding:0;margin-top:20px}
 #page .assistance .assist-actions {margin-block:10px}
 #page .assistance .assist-notice {border:0;background:none;padding:0;font-size:14px;line-height:1.6}
 #page .assistance .assist-translate {margin-top:14px;padding-top:12px;border-top:var(--forum-rule)}
 #page .assistance .assist-section-head {display:flex;gap:8px}
-#page .assistance .assist-section-head label {display:flex;align-items:center;gap:12px}
+#page .assistance .assist-section-head label {display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px 12px}
 #page .assistance .assist-sensitive {font-size:13px;line-height:1.65}
+#page .assistance .assist-secondary {font-size:13px;line-height:1.6}
+#page .assistance :is(select,input,textarea) {border-color:var(--act-field,#8a8295)}
 @media (max-width:720px) {
   .fb-write .chip-radio span {padding:0 5px;font-size:14px}
   .fb-write .wr-heads {justify-content:space-between}

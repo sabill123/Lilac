@@ -117,7 +117,7 @@
 .tl-flag.is-primary { border-color: var(--tl-primary); color: var(--tl-primary); }
 .tl-flag.is-primary-bg { border-color: var(--tl-primary); background: var(--tl-primary); color: #fff; }
 .tl-flag.is-blue { border-color: #1a81bb; color: #1a81bb; }
-.tl-flag.is-clean { border-color: #1aa8bb; color: #1aa8bb; }
+.tl-flag.is-clean { border-color: #0b7785; color: #0b7785; }
 .tl-flag.is-waiting { border-color: #f56c36; color: #f56c36; }
 .tl-flag.is-green { border-color: #37b78a; color: #37b78a; }
 .tl-flag.is-ghost { border-color: var(--tl-line-2); color: var(--tl-ink); }
@@ -220,7 +220,8 @@ body.has-player .tl-top { --pl-h-on: var(--pl-h, 68px); }
 .tl-reserve-list li + li { border-top: 1px dashed var(--tl-line); }
 .tl-reserve-list b { flex: none; min-width: 96px; font-weight: 500; }
 .tl-reserve-list span { color: var(--tl-ink-2); font-variant-numeric: tabular-nums; }
-.tl-reserve-list .is-past { opacity: .45; }
+.tl-reserve-list .is-past, .tl-reserve-list .is-past :is(b, span, time, small) { color: #6f6a77; }
+.tl-reserve-list .is-past b { font-weight: 500; }
 .tl-reserve-list .is-now b { color: var(--tl-primary); }
 .tl-reserve-util { display: flex; align-items: center; gap: 12px; margin-top: 19px; }
 .tl-reserve-util .tl-reserve-meta { font-size: 13px; line-height: 20px; color: var(--tl-ink-3); }
