@@ -4,8 +4,13 @@
    3) 메모리가 한도에 가까우면 무거운 요청을 잠시 거절한다(가벼운 조회는 계속 답한다). */
 
 /* 누가 불러도 같은 답인 조회만 적는다. 글 목록·글 보기(내 글 표시·조회수), 계정, 번역 도우미는 넣지 않는다. */
+/* 첫 화면을 여는 조회는 하루까지 묵은 답을 먼저 준다. 무료 서버는 요청이 없으면 잠들고(깨우기 작업이 실제로는 몇 시간에 한 번 돈다),
+   잠든 뒤 첫 방문자는 30초 넘게 빈 홈을 봤다(운영 2026-12-23). CDN은 묵은 답을 바로 보내면서 뒤에서 새로 받고, 화면은 fetchedAt 을 보고 다시 읽는다.
+   접수 상태를 다시 확인하는 tickets·concerts 는 그대로 짧게 둔다. */
+const DAY_SEC = 86_400;
 const EDGE_RULES = [
-  [/^\/api\/live\/(?:home|artists|concerts|tickets|festivals|fanclubs|fanclub-list|awards|releases|chart-moves|fx|status)$/, 60, 120],
+  [/^\/api\/live\/(?:home|artists|fanclub-list|awards)$/, 60, DAY_SEC],
+  [/^\/api\/live\/(?:concerts|tickets|festivals|fanclubs|releases|chart-moves|fx|status)$/, 60, 120],
   [/^\/api\/live\/(?:artist|news|goods|detail)$/, 120, 300],
   [/^\/api\/community\/galleries$/, 60, 120],
   [/^\/api\/stats$/, 300, 600],

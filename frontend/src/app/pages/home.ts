@@ -45,7 +45,7 @@ interface HomeData {
   news: News[]; newsTotal: number; newsCache: { state: string; updatedAt: string | null } | null;
   chart: { country: 'jp' | 'kr'; items: ChartEntry[] }[];
   releases: Release[]; coverReleases?:Release[]; coverConcerts?:Concert[]; artists: ArtistLite[]; coverArtists?: ArtistLite[]; portraitsPending?:boolean;
-  classifying: number;
+  classifying: number; fetchedAt?: string;
 }
 type Money = { v: number; cur: string } | null;
 interface FanclubItem {
@@ -179,6 +179,20 @@ export async function renderHome(root: HTMLElement, alive: () => boolean) {
   bindSections(root, d, alive, secAbort.signal);
   mountCover(root,d,ctrl);
   void hydrateCover(root,d,ctrl,alive);
+  catchUp(root,alive,ctrl.signal);
+}
+
+/* 서버가 잠들어 있으면 CDN이 묵은 홈을 먼저 준다. 뒤에서 새로 받을 시간을 주고 다시 읽는다. 최대 3번 */
+export const HOME_STALE_MS = 5 * 60_000;
+export function homeCatchUpDelay(fetchedAt:string|undefined, now:number, attempt:number):number|null {
+  const at = Date.parse(fetchedAt || ''), waits = [20_000, 40_000, 90_000];
+  return Number.isFinite(at) && now - at > HOME_STALE_MS && attempt < waits.length ? waits[attempt] : null;
+}
+function catchUp(root:HTMLElement, alive:()=>boolean, signal:AbortSignal, attempt=0) {
+  const wait = homeCatchUpDelay(lastHomeData?.fetchedAt, sharedServerClock().now() ?? Date.now(), attempt);
+  if (wait === null) return;
+  const timer = setTimeout(async () => { if (!alive() || signal.aborted) return; await refreshHome(root, alive); if (!signal.aborted) catchUp(root, alive, signal, attempt + 1); }, wait);
+  signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
 }
 
 function mountCover(root:HTMLElement,d:HomeData,parent:AbortController) {

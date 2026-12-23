@@ -8,6 +8,8 @@ const mkRes = () => { const r = new EventEmitter(); r.h = {}; r.statusCode = 200
 const run = (method, path, status, body, pre) => { const res = mkRes(); res.set('Cache-Control', 'no-store'); edgeCache()({ method, path }, res, () => {}); if (pre) res.set('Cache-Control', pre); res.statusCode = status; res.json(body); return res.h; };
 
 check('공연 목록은 CDN 캐시 대상', edgePolicy('GET', '/api/live/concerts')?.ttl === 60);
+for (const p of ['home', 'artists', 'fanclub-list']) check('첫 화면은 서버가 잠들어도 하루까지 묵은 답을 준다: ' + p, edgePolicy('GET', '/api/live/' + p)?.ttl === 60 && edgePolicy('GET', '/api/live/' + p)?.swr === 86400);
+for (const p of ['tickets', 'concerts']) check('접수 상태 재확인은 짧게: ' + p, edgePolicy('GET', '/api/live/' + p)?.swr === 120);
 check('아티스트 상세는 CDN 캐시 대상', edgePolicy('GET', '/api/live/artist')?.ttl === 120);
 for (const p of ['/api/me', '/api/community/b/vaundy', '/api/community/b/vaundy/1', '/api/community/mine', '/api/community/hub', '/api/live/assistance', '/api/live/portraits', '/api/live/display-names', '/api/live/stream', '/api/ai/writer', '/api/time', '/api/health', '/api/admin/load', '/api/likes', '/api/social/mine', '/api/live/fc-referrals', '/api/live/notice-check'])
   check(`개인·실시간 경로는 캐시하지 않는다: ${p}`, edgePolicy('GET', p) === null);
