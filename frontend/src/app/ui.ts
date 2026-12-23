@@ -85,6 +85,13 @@ export function fmtTime(iso?: string | null) {
 /* 티켓 시각 기준 = 서버시계. main이 setTicketTimeSource(() => sharedServerClock().now())로 주입한다.
    주입 전·미동기 상태에서는 null — 사용자 PC 시계(Date.now)로 대체해 오픈/마감을 단정하지 않는다. */
 let ticketTimeSource: (() => number | null) | null = null;
+/* 접수 여부를 계산하기 전에 서버 시각을 기다린다. 링크로 바로 들어오면 시각을 받기 전에 화면이 그려져 접수 중인 선행이 「미확인」으로 남았다. 못 받으면 기다리다 그대로 진행한다 */
+let ticketSync: (() => Promise<unknown>) | null = null;
+export const setTicketTimeSync = (fn: () => Promise<unknown>) => { ticketSync = fn; };
+export async function ticketTimeReady(ms = 4000) {
+  if (ticketNow() !== null || !ticketSync) return;
+  await Promise.race([ticketSync().catch(() => null), new Promise((r) => setTimeout(r, ms))]);
+}
 export function setTicketTimeSource(fn: (() => number | null) | null) { ticketTimeSource = fn; }
 export function ticketNow(): number | null {
   try { const n = ticketTimeSource?.(); return typeof n === 'number' && Number.isFinite(n) ? n : null; } catch { return null; }

@@ -1,8 +1,9 @@
 import {directory} from '../pilot/common';
 import {journal,drawAgenda} from '../pilot/agenda';
+import {drawDigest} from '../pilot/digest';
 /* 검색 · MY · 로그인/가입 */
 import { api } from '../../api';
-import { state, login, signup, logout, onChange, forgetSession, refreshMe2 } from '../state';
+import { state, login, signup, logout, onChange, forgetSession, refreshMe2, guestFollows, importGuestFollows } from '../state';
 import { getLocale } from '../i18n';
 import { t } from '../i18n';
 import { esc, img, icon, skeletonRows, emptyState, errorState, params, toast } from '../ui';
@@ -54,17 +55,29 @@ export async function renderSearch(root: HTMLElement, alive: () => boolean) {
     </section>`;
 }
 
+const followChips = () => state.follows.length ? `<div class="chips">${state.follows.map((f) => `<a class="chip" href="${f.artistId.startsWith('name:') ? `#/artist/name/${encodeURIComponent(f.artistId.slice(5))}` : `#/artist/${encodeURIComponent(f.artistId)}`}">${esc(f.name || f.artistId)}</a>`).join('')}</div>` : emptyState(t('my.noFollows'), `<a class="btn btn-solid" href="#/artists">${t('my.findArtists')}</a>`);
+/* 로그인 전에 이 브라우저에서 팔로우한 팀은 사용자가 고를 때만 계정에 더한다 */
+function guestImport() {
+  const rest = guestFollows().filter((g) => !state.follows.some((f) => f.artistId === g.artistId));
+  if (!rest.length) return '';
+  const ja = getLocale() === 'ja';
+  return `<div class="dg-import"><p>${ja ? `ログイン前にこのブラウザでフォローした${rest.length}組` : `로그인 전에 이 브라우저에서 팔로우한 ${rest.length}팀`}: ${esc(rest.slice(0, 5).map((x) => x.name).join(', '))}</p><button type="button" class="btn btn-line" id="guestImport">${ja ? 'アカウントに追加' : '계정에 추가'}</button></div>`;
+}
+
 export async function renderMy(root: HTMLElement, alive: () => boolean) {
   if (!state.me) {
     root.innerHTML = `<div class="task-page task-my task-guest"><section class="page-head"><h1>${t('my.title')}</h1><p class="lede">${t('my.guest')}</p></section>
+      <section class="sec dg" data-digest hidden></section>
+      <section class="sec"><div class="sec-head"><h2>${t('my.follows')}</h2><a class="more" href="#/artists">${t('my.findArtists')}${icon('i-chev-r', 'ic xs')}</a></div>${followChips()}</section>
       ${journal()}<div class="auth-cta"><a class="btn btn-solid" href="#/login?next=%2Fmy">${t('auth.login')}</a><a class="btn btn-line" href="#/signup?next=%2Fmy">${t('auth.signup')}</a></div></div>`;
-    void drawAgenda(root);return;
+    void drawAgenda(root);void drawDigest(root, alive);return;
   }
   const follows = state.follows;
   root.innerHTML = `<div class="task-page task-my">
     <section class="page-head my-head">${icon('i-profile','ic profile-avatar')}<div><h1>${esc(state.me.name)}</h1><p class="muted">${esc(state.me.email)}</p></div><button class="btn btn-ghost" id="myOut">${t('my.logout')}</button></section>
+    ${guestImport()}<section class="sec dg" data-digest hidden></section>
     ${journal()}<section class="sec"><div class="sec-head"><h2>${t('my.follows')}</h2><a class="more" href="#/artists">${t('my.findArtists')}${icon('i-chev-r', 'ic xs')}</a></div>
-      ${follows.length ? `<div class="chips">${follows.map((f) => `<a class="chip" href="${f.artistId.startsWith('name:') ? `#/artist/name/${encodeURIComponent(f.artistId.slice(5))}` : `#/artist/${encodeURIComponent(f.artistId)}`}">${esc(f.name || f.artistId)}</a>`).join('')}</div>` : emptyState(t('my.noFollows'), `<a class="btn btn-solid" href="#/artists">${t('my.findArtists')}</a>`)}
+      ${followChips()}
     </section>
     <section class="sec" id="myLikes"><div class="sec-head"><h2>${ct('mine.likes')}</h2></div><ul class="like-list">${skeletonRows(2, 'sk-line')}</ul></section>
     <section class="sec" id="myTickets"><div class="sec-head"><h2>${t('my.tickets')}</h2></div><ul class="tlist">${skeletonRows(3)}</ul></section>
@@ -72,6 +85,11 @@ export async function renderMy(root: HTMLElement, alive: () => boolean) {
     <section class="sec" id="myNews"><div class="sec-head"><h2>${t('my.news')}</h2></div></section>
     ${accountHtml()}</div>`;
   void drawAgenda(root);
+  void drawDigest(root, alive);
+  root.querySelector('#guestImport')?.addEventListener('click', async (e) => {
+    const b = e.currentTarget as HTMLButtonElement; b.disabled = true;
+    try { await importGuestFollows(); if (alive()) await renderMy(root, alive); } catch { b.disabled = false; toast(t('err.generic')); }
+  });
   bindAccount(root);
   root.querySelector('#myOut')!.addEventListener('click', async () => { try { await logout(); location.hash = '#/'; } catch { toast(document.documentElement.lang === 'ja' ? 'ログアウトできませんでした。もう一度お試しください。' : '로그아웃하지 못했습니다. 다시 시도해 주세요.'); } });
   api('/api/social/mine').then((r: { items: { key: string; kind: 'concert' | 'release' | 'track' | 'fanclub'; ref: string; snap: { title: string; artist?: string; performer?: string; poster?: string; artwork?: string; image?: string; id?: string } }[] }) => {

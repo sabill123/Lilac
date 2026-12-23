@@ -19,6 +19,7 @@ import type { Cmt } from '../social';
 import { themeAttrs, refineThemeFromPhoto } from '../artist-theme';
 import { pagerHtml } from '../pager';
 import { howtoBox } from './howto';
+import { starterHtml } from './starter';
 import { rich, readMinutes } from '../rich';
 import { mountEditor } from './editor';
 import '../community-artist.css';
@@ -175,7 +176,7 @@ async function renderHub(root: HTMLElement, alive: () => boolean) {
   const feed = root.querySelector('#hubFeed')!;
   if (!r) { feed.innerHTML = `<p class="fb-empty">${esc(t('err.generic'))}</p>`; return; }
   const rows: Row[] = (hot ? r.best : r.recent) || [];
-  feed.innerHTML = rows.length ? rows.map(x => card(x,{showGallery:true,bestMin:r.bestMin})).join('') : `<p class="fb-empty">${hot ? ct('empty.best',{n:r.bestMin}) : ct('hub.noRecent')}</p>`;
+  feed.innerHTML = (rows.length ? rows.map(x => card(x,{showGallery:true,bestMin:r.bestMin})).join('') : hot ? `<p class="fb-empty">${ct('empty.best',{n:r.bestMin})}</p>` : '') + (!hot && rows.length < 5 ? starterHtml() : '');
   const ranked: (Gal & { week: number; posts: number })[] = r.ranked || [];
   root.querySelector('#hubSide')!.innerHTML = (ranked.length ? `<section class="fb-box"><h2>${ct('hub.ranked')}</h2><ol class="fb-rank">${ranked.slice(0, 6).map(x => `<li><a href="${galHref(x.id)}">${esc(gname(x))}</a><span>${ct('gal.posts',{n:x.week})}</span></li>`).join('')}</ol></section>` : '') + guideBox();
 }

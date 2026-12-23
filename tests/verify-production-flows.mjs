@@ -8,6 +8,8 @@ let count = 0;
 const test = (name, fn) => { fn(); console.log(`PASS ${name}`); count++; };
 function load(file, globals = {}, modules = {}) {
   modules['../pilot/common']={directory:()=>'',related:()=>''};
+  modules['../pilot/digest']={drawDigest:async()=>{}};
+  modules['../membership/fit']={judge:()=>({level:'check',label:'',reasons:[]}),readFit:()=>({}),fitForm:()=>'',fitTag:()=>'',fitReasons:()=>'',bindFit(){}};
   modules['../pilot/agenda']={addButton:()=>'',journal:()=>'',drawAgenda:()=>{}};
   const js = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const exports = {};

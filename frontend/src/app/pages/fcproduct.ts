@@ -1,11 +1,12 @@
 import {guide,absent,caveat, mainIndex} from '../membership/guides';
 import {cover,matchGuide,sideNoRefund,region,receipt,guideBody,provenance,sourceLinks} from '../membership/desk';
-import {ticketNow} from '../ui';
+import {ticketNow, ticketTimeReady} from '../ui';
 import {related} from '../pilot/common';
 import {renewal} from '../pilot/agenda';
 import { assistanceHtml, mountAssistance } from '../assistance';
 import type { AssistanceContext } from '../assistance';
 import { fanclubCacheNotice } from './fanclub';
+import { judge, readFit, fitForm, fitTag, fitReasons, bindFit } from '../membership/fit';
 import type { FanclubCache } from './fanclub';
 import { safeExternal } from './_safety';
 /* 가입 안내: 검토한 자료는 팀과 공식 주소가 모두 맞을 때 사용한다. 자동 수집 누락 시 날짜를 명시해 별도로 제공한다. */
@@ -97,6 +98,7 @@ export async function renderFanclubProduct(root: HTMLElement, alive: () => boole
   const [live, fx] = await Promise.all([
     api(`/api/live/artist?id=${encodeURIComponent(artistId)}&edition=${state.edition}`).catch((e) => { missing = e?.status === 404; return null; }) as Promise<Profile | null>,
     api('/api/live/fx').catch(() => null),
+    ticketTimeReady(),
   ]);
   if (!alive()) return;
   if ((live as { error?: string } | null)?.error === 'not found') missing = true;
@@ -233,6 +235,7 @@ export async function renderFanclubProduct(root: HTMLElement, alive: () => boole
       </div>
       <div class="pdp-info">
         <div class="me-heading"><h2>${ja?'会費と支払い':'회비와 결제 방법'}</h2>${likeBtn(tg, 'is-box')}${shareBtn(null, `#/fanclub/${encodeURIComponent(artistId)}`, `${club} · ${p.name}`, 'is-box icon-only')}</div>
+        <section class="fit-box" aria-label="${ja?'自分の条件での入会可否':'내 조건으로 본 가입 가능 여부'}"><div data-fit-result aria-live="polite"></div>${fitForm(readFit())}</section>
         ${unavailable?'<p class="me-offline">'+(ja?'自動取得できないため、確認日付きの案内を表示しています。':'자동 조회가 되지 않아 확인 날짜가 있는 안내를 표시합니다.')+'</p>':''}
         ${g?'':fanclubCacheNotice(fc.cache)+'<ul class="pdp-flags">'+flags+'</ul>'}
         <div class="pdp-opts">
@@ -280,6 +283,13 @@ export async function renderFanclubProduct(root: HTMLElement, alive: () => boole
 
   mountAssistance(root,assistanceContext,{alive});
   root.querySelectorAll<HTMLAnchorElement>('[data-assist-scroll],[data-detail-scroll]').forEach(link => link.addEventListener('click',e=>{e.preventDefault();root.querySelector(link.getAttribute('href')!)?.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'instant':'smooth'});}));
+  const paintFit = (fit = readFit()) => {
+    const r = judge({ overseas: ovsState, stale: !!(fc.cache?.lastError || fc.cache?.state === 'stale'), saleOpen, weverse: plat === 'weverse', verdict: f.verdict as never, debitNg: res?.overseas?.debitNg, guide: g, openNoPhone: windows.some((w) => w.noJpPhone) }, fit);
+    root.querySelector('[data-fit-result]')!.innerHTML = `<p>${fitTag(r)}</p>${fitReasons(r)}`;
+  };
+  paintFit();
+  /* 사는 곳을 바꾸면 아래 요금표의 거주 구분도 같이 바꾼다 */
+  bindFit(root, (fit) => { paintFit(fit); root.querySelector<HTMLButtonElement>(`[data-side="${fit.live === 'jp' ? 'jp' : 'ovs'}"]`)?.click(); });
   const paint = () => {
     const list = courses(side);
     if (sel >= list.length) sel = 0;

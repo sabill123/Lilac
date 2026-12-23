@@ -34,8 +34,11 @@ export function exposeMembership(fc, artist = null) {
   return { found: false, official: fc.official, rejected: fc.entry, reason, checkedAt: fc.checkedAt, cache: fc.cache };
 }
 
-export function matchesMembershipOwner(names, fields) {
+export function matchesMembershipOwner(names, all) {
   const normalize = (v) => String(v || '').normalize('NFKC').toLowerCase().replace(/&amp;/g, '&');
+  /* 「元NMB48・○○の公式ファンクラブ」는 그만둔 멤버 개인의 팬클럽이다. '元' 뒤에 붙은 이름은 주인으로 세지 않는다 */
+  const former = names.filter(Boolean).map(normalize);
+  const fields = all.map((v) => former.reduce((t, n) => t.split(`元${n}`).join(' ').split(`元 ${n}`).join(' '), normalize(v)));
   const compact = (v) => normalize(v).replace(/[^a-z0-9가-힣぀-ヿ一-龯]/g, '');
   const hay = fields.map(normalize).join(' ');
   const condensed = compact(hay);

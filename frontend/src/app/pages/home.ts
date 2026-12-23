@@ -14,7 +14,9 @@ import { artistMarqueeHtml, mountArtistMarquee } from '../artist-marquee';
  *  8) 소식 · 차트 / 페스티벌 · 현지 공연 / 음악상
  *  크기는 고정하지 않는다(v2.css·home-v2.css 의 clamp/auto-fill). */
 import { api } from '../../api';
-import { state } from '../state';
+import { state, sessionReady } from '../state';
+import { drawDigest } from '../pilot/digest';
+import { starterHtml } from './starter';
 import { t, getLocale } from '../i18n';
 import { esc, icon, img, errorState, emptyState, money, fmtDay, safeImage, safeHref } from '../ui';
 import { festCard, posterCard, chartRow, artistName, releaseCard } from '../cards';
@@ -117,6 +119,14 @@ function prioritize(d:HomeData){
     Object.assign(a,{priority:state.follows?.some(f=>f.artistId===a.id),planHref:n&&n.rounds.some(r=>phase(r,sharedServerClock().now())!=='closed')?route(n):undefined});
   }
 }
+/* 처음 온 사람이 바로 할 일 하나: 좋아하는 팀의 팬클럽에 내 조건으로 가입할 수 있는지 찾는다 */
+function startHtml() {
+  const jp = state.edition === 'jp';
+  return `<section class="h-start" id="secStart"><h2>${jp ? L('일본에서 가입할 팬클럽 찾기', 'ファンクラブの会費と入会条件を調べる') : L('일본 팬클럽, 한국에서 가입할 수 있나요?', '日本のファンクラブ、韓国から入会できる？')}</h2>
+    <form class="h-start-form" role="search"><label class="sr-only" for="hStartQ">${L('아티스트·팬클럽 이름', 'アーティスト・ファンクラブ名')}</label><input id="hStartQ" name="q" type="search" maxlength="80" autocomplete="off" placeholder="${jp ? L('예: SEVENTEEN', '例: SEVENTEEN') : L('예: 요루시카, Vaundy', '例: ヨルシカ、Vaundy')}"><button type="submit" class="btn btn-solid">${L('확인하기', '調べる')}</button></form>
+    <p><a href="#/fanclub?f=ok">${L('내 조건으로 가입할 수 있는 팬클럽 모두 보기', '自分の条件で入会できるファンクラブ')}${icon('i-chev-r', 'ic xs')}</a></p></section>
+    <section class="sec dg" id="secMine" data-digest hidden></section>`;
+}
 function sectionsHtml(d: HomeData) {
   const ed = state.edition, now = sharedServerClock().now();
   // No device-clock filtering: pending discovery is recomputed on the first server sync.
@@ -127,6 +137,7 @@ function sectionsHtml(d: HomeData) {
   const ch = d.chart.find(c=>c.country==='jp') || d.chart[0];
   const opens = plannedTickets([...d.fanclub, ...d.tickets]);
   return `
+    ${startHtml()}
     ${directory()}
     <section class="sec h-ticket-priority" id="secTickets">${head(L('다가오는 예매','これからのチケット受付'),'#/concerts/tickets',L('전체 일정','すべての予定'))}
       <div class="home-ticket-meta"><div class="home-ticket-clock"></div><details class="home-ticket-help"><summary>${L('일정 안내','予定について')}</summary><p class="home-ticket-method">${L('Lilac 서버 KST 기준. 남은 시간은 접수 일정이며, 매진·실제 접수 여부는 예매처에서 확인하세요.','LilacサーバーKST基準。残り時間は受付予定です。完売・実際の受付状況は販売サイトでご確認ください。')}</p></details></div>
@@ -256,6 +267,13 @@ function bindSections(root: HTMLElement, d: HomeData, alive: () => boolean, sign
   const live = () => alive() && !signal.aborted;
   void paintTalk(root, state.edition, live);
   void paintFanclubs(root, d, live);
+  void sessionReady.then(() => { if (live()) return drawDigest(root, live, { limit: 4 }); });
+  const start = root.querySelector<HTMLFormElement>('.h-start-form');
+  start?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const q = start.querySelector('input')!.value.trim();
+    location.hash = q ? `#/fanclub?q=${encodeURIComponent(q)}` : '#/fanclub';
+  }, { signal });
   const form = root.querySelector<HTMLFormElement>('.h-goods-search');
   form?.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -317,10 +335,11 @@ async function paintTalk(root: HTMLElement, ed: string, alive: () => boolean) {
   const best: R[] = hub?.best || [];
   const rows: R[] = (best.length >= 3 ? best : hub?.recent || []).slice(0, 6);
   if (best.length >= 3) root.querySelector('#secTalk h2')!.textContent = ct('home.talkBest');
+  else if (!rows.length) root.querySelector('#secTalk h2')!.textContent = L('가입·예매 질문하기', '入会・チケットの質問');
   const gname = (g: R['gallery']) => (!g ? '' : g.kind === 'general' ? ct(`g.${g.id}` as never) : artistName(g.artist as { name: string }));
   box.innerHTML = rows.length
     ? `<ul class="mini-list">${rows.map((x) => `<li><a href="#/community/${encodeURIComponent(x.board)}/${x.no}"><span class="mh">${esc(gname(x.gallery))}</span><span class="mt">${esc(x.title)}</span>${x.cmt ? `<em class="rc">[${x.cmt}]</em>` : ''}</a><span class="mu">${x.up ? `${icon('i-up', 'ic xs')}${x.up}` : ''}</span><time>${esc(when(x.at))}</time></li>`).join('')}</ul>`
-    : `<div class="h-talk-empty"><p>${esc(ct('home.talkEmpty'))}</p><a class="v2-btn is-primary" href="#/community">${L('커뮤니티 둘러보기', 'コミュニティへ')}</a></div>`;
+    : starterHtml();
   const top: { id: string; artist: { name: string; nameOriginal?: string | null; photo?: string | null; artwork?: string | null }; posts: number; week: number }[] = (gals?.items || []).slice(0, 6);
   rank.innerHTML = top.map((g, i) => `<li><span class="rk">${i + 1}</span><a href="#/community/${encodeURIComponent(g.id)}">${img(g.artist.photo || g.artist.artwork, '', 'round', { w: 160, ratio: '1/1', initial: g.artist.name })}<b>${esc(artistName(g.artist))}</b></a><em>${g.posts ? esc(ct('gal.posts', { n: g.posts })) : ''}</em></li>`).join('');
 }

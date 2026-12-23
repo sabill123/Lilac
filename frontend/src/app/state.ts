@@ -76,8 +76,30 @@ export async function loadSession() {
   emit('auth');
 }
 
+/* 로그인하지 않아도 팔로우할 수 있다. 이 브라우저에만 저장하고, 계정에는 사용자가 고를 때만 옮긴다(공용 기기에서 남의 팔로우가 섞이지 않게) */
+const GK = 'lilac.guest.follows.v1';
+export type Follow = { artistId: string; name: string; at?: string };
+export function guestFollows(): Follow[] {
+  try { const v = JSON.parse(read(GK) || '[]'); return Array.isArray(v) ? v.filter((x) => x && typeof x.artistId === 'string').slice(0, 100) : []; } catch { return []; }
+}
+export function clearGuestFollows() { try { localStorage.removeItem(GK); } catch { /* 저장소를 못 쓰면 지울 것도 없다 */ } }
+/** 이 기기에서 팔로우한 팀 중 계정에 없는 팀만 더한다. /api/oshi 는 켜고 끄기라서 이미 있는 팀은 보내지 않는다 */
+export async function importGuestFollows(): Promise<number> {
+  if (!state.me) return 0;
+  const mine: Follow[] = await api('/api/oshi');
+  let n = 0;
+  for (const f of guestFollows()) {
+    if (mine.some((x) => x.artistId === f.artistId)) continue;
+    state.follows = await api('/api/oshi', { method: 'POST', body: JSON.stringify({ artistId: f.artistId, name: f.name }) });
+    n++;
+  }
+  clearGuestFollows();
+  await loadFollows();
+  return n;
+}
+
 export async function loadFollows() {
-  if (!state.me) { state.follows = []; return; }
+  if (!state.me) { state.follows = guestFollows(); emit('follows'); return; }
   state.follows = await api('/api/oshi').catch(() => []);
   emit('follows');
 }
@@ -86,8 +108,12 @@ export const isFollowing = (id: string) => state.follows.some((f) => f.artistId 
 
 export async function toggleFollow(id: string, name: string): Promise<boolean | null> {
   if (!state.me) {
-    location.hash = `#/login?next=${encodeURIComponent(location.hash.slice(1) || '/')}`;
-    return null;
+    const list = guestFollows(), had = list.some((f) => f.artistId === id);
+    const next = had ? list.filter((f) => f.artistId !== id) : [...list, { artistId: id, name: name.slice(0, 120), at: new Date().toISOString() }];
+    try { localStorage.setItem(GK, JSON.stringify(next)); } catch { return null; }
+    state.follows = next;
+    emit('follows');
+    return !had;
   }
   state.follows = await api('/api/oshi', { method: 'POST', body: JSON.stringify({ artistId: id, name }) });
   emit('follows');
@@ -108,7 +134,7 @@ export async function signup(email: string, password: string, name: string) {
 export function forgetSession() {
   setToken(null);
   state.me = null;
-  state.follows = [];
+  state.follows = guestFollows();
   emit('auth');
 }
 export async function refreshMe2() { state.me = await refreshMe().catch(() => state.me); emit('auth'); }
@@ -118,7 +144,7 @@ export async function logout() {
   await api('/api/auth/logout', { method: 'POST' }).catch((e) => { if ((e as { status?: number })?.status !== 401) throw e; });
   setToken(null);
   state.me = null;
-  state.follows = [];
+  state.follows = guestFollows();
   emit('auth');
 }
 

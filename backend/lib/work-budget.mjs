@@ -32,13 +32,21 @@ export function createBudget({
   log = console.warn,
 } = {}) {
   const active = new Map();
-  return async (key, run, heavy = false) => {
+  /* 미룬 이유를 나눠 센다. 예전 기록은 "deferred charts 358"뿐이라 자리가 없어 기다린 것도 메모리 부족으로 읽혔다 */
+  const deferred = { memory: 0, busy: 0, heavy: 0 };
+  const waiting = new Map();
+  const scheduled = async (key, run, heavy = false) => {
     if (active.has(key)) return active.get(key).promise;
     const start = rss();
-    if (start >= limit || active.size >= max || (heavy && [...active.values()].some((x) => x.heavy))) {
-      log('[budget] deferred', key, Math.round(start / 1048576));
+    const reason = start >= limit ? 'memory' : heavy && [...active.values()].some((x) => x.heavy) ? 'heavy' : active.size >= max ? 'busy' : null;
+    if (reason) {
+      deferred[reason]++;
+      /* 같은 작업이 같은 이유로 계속 기다리면 처음 한 번만 적는다 */
+      if (waiting.get(key) !== reason) log('[budget] deferred', key, reason, Math.round(start / 1048576), reason === 'memory' ? '' : `(${[...active.keys()].join(', ')})`);
+      waiting.set(key, reason);
       return { lastError: 'budget_deferred' };
     }
+    waiting.delete(key);
     const promise = Promise.resolve()
       .then(run)
       .finally(() => {
@@ -49,5 +57,7 @@ export function createBudget({
     active.set(key, { promise, heavy });
     return promise;
   };
+  scheduled.stats = () => ({ active: [...active.keys()], waiting: [...waiting.keys()], deferred: { ...deferred } });
+  return scheduled;
 }
 export const scheduled = createBudget({ limit: (Number(process.env.LILAC_RSS_LIMIT_MB) || 385) * 1048576 });

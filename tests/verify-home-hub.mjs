@@ -54,12 +54,12 @@ const modules = {
     if (url.includes('fanclub-list')) { if (clubFailure) throw Error('offline'); return { items: clubs }; }
     return { items: [], best: [], recent: [] };
   } },
-  '../membership/desk':{matchGuide:()=>undefined},'../pilot/common':{directory:()=>'',findNotice:()=>undefined},'../pilot/rules':{phase:()=> 'unknown'},
+  '../pilot/digest':{drawDigest:async()=>{}},'./starter':{starterHtml:()=>'<div class="cm-start"></div>'},'../membership/desk':{matchGuide:()=>undefined},'../pilot/common':{directory:()=>'',findNotice:()=>undefined},'../pilot/rules':{phase:()=> 'unknown'},
   '../server-clock': { sharedServerClock:()=>({now:()=>null,state:()=>({uncertaintyMs:null}),watch:()=>()=>{},onChange:()=>()=>{},onDayChange:()=>()=>{}}),mountServerClock:()=>({destroy(){}}),ticketBoundaries:()=>[],SERVER_CLOCK_LABELS:{ko:{},ja:{}} },
   '../home-tickets': { plannedTickets:rows=>rows, homeTicketHtml:rows=>'<ol data-rows="'+rows.length+'"></ol>', updateTicketCountdowns(){} },
   '../home-planning': { upcomingHomeEvents:rows=>rows },
   '../home-news': {homeNewsHtml:()=>'<div data-home-news-ui></div>',mountHomeNews(){}},
-  '../state': { state: { follows:[],get edition() { return edition; } } }, '../i18n': { t: k => k, getLocale: () => locale },
+  '../state': { sessionReady: Promise.resolve(), state: { follows:[],get edition() { return edition; } } }, '../i18n': { t: k => k, getLocale: () => locale },
   '../ui': { esc, img: () => '<img alt="">', icon: () => '', money: (n, c) => c + ' ' + n, fmtDay: x => x, errorState: () => '<p>Error</p>', emptyState: x => `<p>${esc(x)}</p>`, safeImage: cui.safeImage, safeHref: cui.safeHref },
   '../cards': { artistName: a => a.name, posterCard: c => `<article data-poster="${esc(c.id)}"></article>`, festCard: c => `<article data-fest="${esc(c.id)}"></article>`, newsRow: () => '<li data-news></li>', releaseCard: () => '<article data-release></article>', boardHtml: rows => `<div class="fx-board" data-rows="${rows.length}"></div>`, chartRow: () => '<li data-chart></li>' },
   '../cm-i18n': { ct: k => k }, '../social': { when: () => '' }, '../player': { playList() {} }, '../../awards': { homeAwardsHtml: () => '<div data-awards></div>', mountHomeAwards() {} }, '../../awards/live': { awardsUpdatesHtml: () => '', mountAwardsUpdates() {} }, '../fx': { bindBoard() {} },
@@ -98,7 +98,7 @@ const full = () => ({ ...empty(), visiting: [{ id: 'v1', title: 'Visit' }], rele
 /* ================= section order ================= */
 await check('order: restored prior photo-first homepage, tickets/visiting, festivals/local, news/chart, memberships/releases/community', async()=>{
  homeData=full();await home.renderHome(root,()=>true);await flush();const h=root.innerHTML;
- const order=['class="cover-empty"','id="secTickets"','id="secVisiting"','id="secFest"','id="secAbroad"','class="h-discovery-row"','id="secNews"','id="secChart"','id="secFanclub"','id="secReleases"','id="secTalkWrap"','class="h-shortcuts"','class="h-goods-search"','id="secArtists"','class="awards-wrap"'];
+ const order=['class="cover-empty"','id="secStart"','id="secMine"','id="secTickets"','id="secVisiting"','id="secFest"','id="secAbroad"','class="h-discovery-row"','id="secNews"','id="secChart"','id="secFanclub"','id="secReleases"','id="secTalkWrap"','class="h-shortcuts"','class="h-goods-search"','id="secArtists"','class="awards-wrap"'];
  const positions=order.map(x=>at(h,x));for(let i=1;i<positions.length;i++)assert.ok(positions[i]>positions[i-1],order[i-1]+' precedes '+order[i]);assert.equal((h.match(/class="h-shortcuts"/g)||[]).length,1,'Only one support navigation');
  assert.doesNotMatch(h,/h-live-row/);assert.match(h,/class="h-discovery-row">\s*<section class="sec" id="secNews">/);
  for(const marker of ['data-poster="v1"','data-release','data-fest="f1"','data-rows="1"','data-chart','data-home-news-ui'])assert.ok(h.includes(marker),marker);

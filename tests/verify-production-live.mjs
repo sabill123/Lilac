@@ -271,7 +271,13 @@ try {
     let result; await routes.get('/api/live/fanclub-list')({ query: { edition: 'jp' } }, { json: v => { result = v; }, status() { return this; } });
     assert.equal(result.items.find(x => x.artistId === 'fixture-community').found, false);
     assert.equal(result.items.find(x => x.artistId === 'fixture-short').found, false);
-    const valid = result.items.find(x => x.artistId === 'fixture-valid'); assert.equal(valid.found, true); assert.equal(valid.cache.state, 'stale');
+    const valid = result.items.find(x => x.artistId === 'fixture-valid'); assert.equal(valid.found, true);
+    /* 하루 안에 확인한 사실은 그대로 쓰되, 그 뒤 재확인이 실패한 것은 숨기지 않는다 */
+    assert.equal(valid.cache.state, 'fresh'); assert.equal(valid.cache.retrying, true); assert.ok(valid.cache.failedAt);
+    /* 하루가 지나면 실패 여부와 관계없이 낡은 정보다 */
+    const realNow = Date.now; Date.now = () => realNow() + 25 * 3600e3;
+    try { await routes.get('/api/live/fanclub-list')({ query: { edition: 'jp' } }, { json: v => { result = v; }, status() { return this; } }); } finally { Date.now = realNow; }
+    const old = result.items.find(x => x.artistId === 'fixture-valid'); assert.equal(old.cache.state, 'stale'); assert.ok(old.cache.lastError);
     service.dispose(); service = null; assert.equal(cacheEvents.listenerCount('change'), before);
   });
 } finally {

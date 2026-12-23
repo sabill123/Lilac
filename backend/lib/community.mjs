@@ -578,6 +578,9 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
   }
 
   /* ---------- 허브(종합 커뮤니티) ---------- */
+  /* 「test」「테스트」처럼 시험으로 남긴 글은 허브·홈의 새 글과 활동 수에서 뺀다. 글 자체와 게시판 목록은 그대로 둔다 */
+  const isTrial = (r) => { const w = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/[\s.!~\d_-]/g, ''); const T = /^(test|testing|테스트|시험|テスト|asdf|qwer|ㅁㄴㅇㄹ|ㅂㅈㄷㄱ)*$/; return w(r.title) !== '' && T.test(w(r.title)) && T.test(w(r.excerpt)); };
+
   async function hub({ edition = 'kr' } = {}) {
     const idx = (await readJson('community/index', null)) || { boards: {}, recent: [] };
     const want = edition === 'kr' ? ['jp'] : edition === 'jp' ? ['kr'] : ['jp', 'kr'];
@@ -594,15 +597,20 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
     };
     const weekAgo = Date.now() - 7 * 864e5;
     const recent = [];
-    for (const r of idx.recent) if (await inEdition(r.board)) recent.push({ ...r, gallery: await brief(r.board) });
+    const trial = new Map();
+    for (const r of idx.recent) if (isTrial(r)) { const c = trial.get(r.board) || { all: 0, week: 0 }; c.all++; if (Date.parse(r.at) > weekAgo) c.week++; trial.set(r.board, c); }
+    /* 시험 글을 뺀 글 수·이번 주 글 수·마지막 글 시각 */
+    const tally = (id, s) => { const c = trial.get(id); if (!c) return { posts: s?.posts || 0, week: (s?.week || []).length, last: s?.last || null }; return { posts: Math.max(0, (s?.posts || 0) - c.all), week: Math.max(0, (s?.week || []).length - c.week), last: idx.recent.find((r) => r.board === id && !isTrial(r))?.at || null }; };
+    for (const r of idx.recent) if (!isTrial(r) && await inEdition(r.board)) recent.push({ ...r, gallery: await brief(r.board) });
     const best = recent.filter((r) => r.up >= BEST_MIN && Date.parse(r.at) > weekAgo).sort((a, b) => b.up - a.up || b.cmt - a.cmt).slice(0, 15);
     const ranked = [];
     for (const [id, s] of Object.entries(idx.boards)) {
-      if (GENERAL_BOARDS.includes(id) || !s.posts || !(await inEdition(id))) continue;
-      ranked.push({ ...(await brief(id)), posts: s.posts, week: (s.week || []).length, last: s.last || null });
+      const n = tally(id, s);
+      if (GENERAL_BOARDS.includes(id) || n.posts <= 0 || !(await inEdition(id))) continue;
+      ranked.push({ ...(await brief(id)), ...n });
     }
     ranked.sort((a, b) => b.week - a.week || b.posts - a.posts);
-    const general = GENERAL_BOARDS.map((id) => ({ id, kind: 'general', posts: idx.boards[id]?.posts || 0, week: (idx.boards[id]?.week || []).length, last: idx.boards[id]?.last || null }));
+    const general = GENERAL_BOARDS.map((id) => ({ id, kind: 'general', ...tally(id, idx.boards[id]) }));
     return { general, ranked: ranked.slice(0, 20), best, recent: recent.slice(0, 30), bestMin: BEST_MIN };
   }
 

@@ -534,7 +534,14 @@ export function parseSalesPage(html, pageUrl, { fcName = null, now = new Date() 
   /* 연도 없는 공연일: 페이지 제목·주소에 올해 이후 연도가 있으면 그 해("【2027】… TOUR 2027"),
      없으면 이미 두 달 넘게 지난 날짜는 다음 해로 본다(지난 회차로 잘못 버려지지 않게) */
   const hintYear = Number((pageTitle.match(/(?:^|[^0-9])(20[2-9][0-9])(?:[^0-9]|$)/) || String(pageUrl).match(/(?:\/|d-|=)(20[2-9][0-9])/) || [])[1]) || null;
+  /* 해를 넘기는 투어("DOME TOUR 2027-2028"): 첫 공연의 달보다 앞선 달은 다음 해다 */
+  const span = (pageTitle.match(/(20[2-9]\d)\s*[-‐–—~〜～－\/]\s*(20[2-9]\d)/) || []).slice(1).map(Number);
+  let firstMonth = null;
   const showYear = (m, dd) => {
+    firstMonth ??= m;
+    if (span.length === 2 && span[1] === span[0] + 1 && span[1] >= year) return m >= firstMonth ? span[0] : span[1];
+    /* 제목에 한 해만 있어도 가을·겨울에 시작해 1~3월로 이어지면 다음 해("TOUR 2026": 12.20 → 1.10) */
+    if (hintYear && hintYear >= year && firstMonth >= 10 && m <= 3) return hintYear + 1;
     if (hintYear && hintYear >= year && hintYear <= year + 2) return hintYear;
     /* 제목에 지난 연도가 박힌 페이지("… TOUR 2023")는 지난 공연 — 다음 해로 밀면 끝난 투어가 미래 공연으로 뜬다 */
     if (hintYear && hintYear < year) return hintYear;
@@ -587,13 +594,21 @@ export function parseSalesPage(html, pageUrl, { fcName = null, now = new Date() 
   const cleanVenue = (c) => c.replace(/[\[\]【】]/g, ' ').trim().replace(/^[●○■□◆・\s]*\S{1,6}公演[・:：\s]+/, '').replace(/^[●○■◆・\s]*(会場|VENUE)\s*[:：]\s*/i, '').replace(/^\S{2,4}[都道府県]\s*会場\s*/, '').replace(/\s+(NEW|追加|NEW!|SOLD OUT)$/i, '').replace(/\s*\d{1,2}\s*月\s*\d{1,2}\s*日.*$/, '').replace(/^[^・\s]{2,4}[都道府県]?・/, '').replace(/[／/].*$/, '').replace(/^[・\-]/, '').trim().slice(0, 40);
   const shows = [];
   let region = null;
+  /* 표 안에 해만 따로 적힌 줄("2027" 다음 줄 "11.13", "2028年" 다음 줄 "1月29日") — 제목이나 추정보다 우선한다.
+     지난 해 목록 같은 메뉴를 해로 읽지 않도록 바로 다음 줄이 날짜일 때만 쓴다 */
+  let tableYear = null;
+  const yearLine = (x) => (String(x || '').trim().match(/^(20[2-9]\d)\s*年?$/) || [])[1] || null;
+  const dateOnly = (x) => /^\s*\d{1,2}\s*[月/.]\s*\d{1,2}\s*日?\s*(?:[(（]?[月火水木金土日](?:[・･]?祝)?[)）]?|[A-Za-z]{3,9}\.?)?\s*$/.test(x || '');
+  const weekdayOnly = (x) => /^[(（]?(?:[月火水木金土日]|SUN|MON|TUE|WED|THU|FRI|SAT)[A-Z]*\.?[)）]?$/i.test(String(x || '').trim());
   let lastVenue = null;
   let lastVenueIdx = -1;
   // 공연장 줄과 날짜 사이에는 날짜·시간 줄만 있어야 같은 표로 본다
   const tableFiller = (x) => startsDate(x) || /^(OPEN|START|開場|開演|Open|Start)|^\d{1,2}[:：]\d{2}|^[(（][^)）]{0,30}[)）]$|現地時間/i.test(x.trim());
   lines.forEach((l, i) => {
     const tl = l.trim();
-    if (SECTION_END.test(tl)) { region = null; lastVenue = null; return; }
+    if (SECTION_END.test(tl)) { region = null; lastVenue = null; tableYear = null; return; }
+    const yl = yearLine(tl);
+    if (yl) { tableYear = startsDate(lines[i + 1]) ? yl : null; return; }
     const city = CITY.find(([, re]) => re.test(tl));
     if (city) { region = city[0]; return; }
     if (isVenueLine(tl)) { lastVenue = tl; lastVenueIdx = i; return; }
@@ -605,7 +620,11 @@ export function parseSalesPage(html, pageUrl, { fcName = null, now = new Date() 
     let cand = VENUE.test(rest) && !NOT_SHOW.test(rest) ? rest : VENUE.test(before) && !NOT_SHOW.test(before) ? before : null;
     if (!cand && venueFirst > 0 && lastVenue && i - lastVenueIdx <= 12 && lines.slice(lastVenueIdx + 1, i).every(tableFiller)) cand = lastVenue;
     if (!cand) {
-      for (let k = 1; k <= 5 && !cand; k++) {
+      /* 이틀 연속 공연("11.13 SAT / 11.14 SUN / 福岡 / 공연장"): 날짜와 요일만 이어지면 뒤의 공연장이 둘 다의 공연장이다 */
+      let skip = 0;
+      if (dateOnly(l)) while (skip < 8 && (weekdayOnly(lines[i + 1 + skip]) || dateOnly(lines[i + 1 + skip]))) skip++;
+      const block = lines.slice(i + 1, i + 1 + skip).some(dateOnly) ? skip : 0;
+      for (let k = 1 + block; k <= 5 + block && !cand; k++) {
         const x = lines[i + k] || '';
         if (startsDate(x) || SECTION_END.test(x.trim()) || x.length > 44 || /[。、]/.test(x)) break;
         if (isVenueLine(x)) cand = x;
@@ -615,7 +634,7 @@ export function parseSalesPage(html, pageUrl, { fcName = null, now = new Date() 
     if (!cand) return;
     const v = cleanVenue(cand);
     if (!v || v.length < 3) return;
-    const y = d[1] || showYear(Number(d[2]), Number(d[3]));
+    const y = d[1] || tableYear || showYear(Number(d[2]), Number(d[3]));
     const date = `${y}-${String(d[2]).padStart(2, '0')}-${String(d[3]).padStart(2, '0')}`;
     const pref = /^(北海道|青森|岩手|宮城|秋田|山形|福島|茨城|栃木|群馬|埼玉|千葉|東京|神奈川|新潟|富山|石川|福井|山梨|長野|岐阜|静岡|愛知|三重|滋賀|京都|大阪|兵庫|奈良|和歌山|鳥取|島根|岡山|広島|山口|徳島|香川|愛媛|高知|福岡|佐賀|長崎|熊本|大分|宮崎|鹿児島|沖縄)[都道府県]?・/.test(cand.replace(/^[●○■◆・\s]*(会場|VENUE)\s*[:：]\s*/i, ''));
     const country = KR_VENUE.test(v) ? 'KR' : region || (pref ? 'JP' : null);

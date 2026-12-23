@@ -30,7 +30,10 @@ import { carryFailed } from './vendors-extra.mjs';
 import { newsFeed, looksLikeDomain, publisherName, NEWS_TOPIC_QUERIES, NEWS_CONTEXT, artistQueryBatches, rotate } from './news.mjs';
 import { deezerArtist, wikiSummary, classifyOrigin, performerCandidates, koreanNamesFor, japaneseNamesFor, checkAppleIdentity, koreanNameFits } from './artist-info.mjs';
 import { todayKst } from './http.mjs';
-import { fanclubFor, searchFanclub, fanclubFacts, searchEngine } from './fanclub.mjs';
+import { fanclubFor, searchFanclub, fanclubFacts, fanclubSales, discoverFanclub, searchEngine } from './fanclub.mjs';
+import { siteKey } from './fc-evidence.mjs';
+import { mergeRounds } from './fc-rounds.mjs';
+import { createCastCheck } from './cast-check.mjs';
 import { eventPoster, ogImage, repairJoinedOrigin, posterNeedsCheck, POSTER_RECHECK_MS } from './posters.mjs';
 import { createRefreshQueue, recheckDue, artistPhoto, artistFallbackImage, posterMissingReason } from './media-refresh.mjs';
 import { krFestivals, eplusFestivals, jpFestivals, groupFestivals, melonLineup, eplusLineup, melonNation, melonArtistResults, melonExactMatches, melonAgency, nameSearchNation, eplusOfficialSite, findFestivalSite } from './festivals.mjs';
@@ -39,13 +42,20 @@ import { concertDetail, PROVIDER_GUIDE, allowedDetailUrl } from './detail.mjs';
 import { createDisplayNameResolver, DISPLAY_NAME_MAX_IDS } from './display-names.mjs';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { stat as fsStat } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import nodePath from 'node:path';
 
 const MIN = 60e3;
 const HOUR = 60 * MIN;
 const PORTRAIT_RULE=3;
-const FC_FACTS_RULE=2;
+const FC_FACTS_RULE=3;
+/* 회비·가입 조건은 하루 안에 확인했으면 최신으로 본다. 그 사이 재조회가 한 번 실패해도 확인한 사실은 그대로다(확인 시각은 계속 보여 준다) */
+const FC_FRESH_MS = 24 * HOUR;
+/* 사람이 공식 화면에서 확인한 가입 주소(가입 가이드와 같은 자료). 검색이 막혀도 여기서 바로 다시 읽는다 */
+const GUIDE_ENTRY = (() => { try { return Object.fromEntries(Object.entries(JSON.parse(readFileSync(new URL('../../../frontend/src/app/membership/more.json', import.meta.url), 'utf8')).guides).map(([id, g]) => [id, g.entry])); } catch (e) { console.warn('[live] 가입 가이드 주소를 읽지 못했습니다:', e?.message || e); return {}; } })();
 const JP_GENRE = /^(j-pop|j-rock|アニメ|anime|歌謡曲|演歌|enka|일본 만화 영화|ボーカロイド|vocaloid)/i;
+/* 목록에서 「내 조건으로 가입 가능」을 판정할 때 쓰는 근거만 보낸다(적혀 있을 때만 true) */
+const fitVerdict = (v) => { const out = Object.fromEntries(['overseasCard', 'debitNg', 'phoneJp', 'shipOverseasNo'].filter((k) => v?.[k] === true).map((k) => [k, true])); return Object.keys(out).length ? out : null; };
 const norm = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/[\s.・·'’"“”!?&＆_-]/g, '');
 
 export function createLiveService({ dbDir, readJson, writeJson = null, rosterLock = null, getCharts, assistanceCollector = collectAssistance, portraitCollector = collectOfficialPortrait, artistPhotoLookup = deezerArtist, displayNameCollectors = { ko: koreanNamesFor, ja: japaneseNamesFor }, displayNameWaitMs = 4000, artworkFetcher = fetchArtwork, readCatalog = null }) {
@@ -169,6 +179,7 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
   const aladinDates = new KV('aladin-dates');
   /* ぴあ 이벤트(eventCd)의 출연자 확인 결과 — eventCd|이름 → true/false */
   const piaCast = new KV('pia-cast-v2');
+  const castCheck = createCastCheck();
   async function piaPerforms(url, names) {
     const cd = (String(url).match(/eventCd=(\d+)/) || [])[1];
     if (!cd) return false;
@@ -177,13 +188,13 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
     const ck = `${cd}|${keys.join(',')}`;
     const had = piaCast.get(ck);
     if (had && Date.now() - had.at < 7 * 24 * HOUR) return had.ok;
-    try {
+    return castCheck.once(ck, async () => {
       const html = await fetchText(`https://t.pia.jp/pia/event/event.do?eventCd=${cd}`, { timeout: 8000, retries: 0 });
       const body = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, ' ').replace(/<[^>]+>/g, ' ');
       const ok = names.some((n) => nameInTitle(body, n));
       piaCast.set(ck, { ok, at: Date.now() });
       return ok;
-    } catch { return false; } // 확인 못 하면 연결하지 않는다(다음 요청에 다시)
+    }); // 확인 못 하면 false: 연결하지 않고 다음 요청에 다시 본다
   }
   const aladinDateQueue = [];
   let aladinDateBusy = false;
@@ -883,11 +894,9 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
       const e = await cached(`eplus-search-${norm(jpName)}`, 3 * HOUR, () => searchJpConcerts([jpName]), { budgetMs: 2500 });
       /* ぴあ 키워드 검색은 가나로 느슨하게 맞춘다("aespa" → エスパ → 「Viva Espana(エスパーニャ)」).
          제목에 이름이 없으면 ぴあ 이벤트 페이지의 출연자 목록에서 이름을 확인한 것만 이 아티스트 공연으로 */
-      const hits = [];
-      for (const s of e.items || []) {
-        if (names.some((n) => nameInTitle(s.title, n))) hits.push(s);
-        else if (s.provider === 'pia' && await piaPerforms(s.url, names)) hits.push(s);
-      }
+      const named = (s) => names.some((n) => nameInTitle(s.title, n));
+      const cast = await castCheck.within((e.items || []).filter((s) => !named(s) && s.provider === 'pia'), (s) => piaPerforms(s.url, names), { onLate: () => publish('concerts', { key: `artist-shows:${a.id}` }) });
+      const hits = (e.items || []).filter((s) => named(s) || cast.items.includes(s));
       shows.push(...hits.map((s) => ({ ...s, performer: display, artistId: a?.id || null })));
     } catch { /* e+ 실패는 무시 */ }
     {
@@ -1485,8 +1494,8 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
     fcSearch.set(a.id, { url: hit?.url || null, at: Date.now() });
     return hit;
   }
-  async function findFanclub(a) {
-    const r0 = await findFanclubRaw(a);
+  async function findFanclub(a, prior = null) {
+    const r0 = await findFanclubRaw(a, prior);
     /* Weverse 샵 주인이 이 아티스트가 아니면(로제 → BLACKPINK 샵의 BLINK 멤버십) 이 아티스트의 팬클럽이 아니다 */
     const nk = (x) => String(x || '').normalize('NFKC').toLowerCase().replace(/[^a-z0-9가-힣぀-ヿ一-龯]/g, '');
     const shopOwner = r0?.facts?.shopArtist;
@@ -1519,13 +1528,38 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
     const result=r?.found && weakEntry(r) ? { found: false, official: officialOf(a), rejected: r.entry, reason: 'not-a-join-page', checkedAt: new Date().toISOString() } : r;
     return result ? {...result,factsRule:FC_FACTS_RULE} : result;
   }
-  async function findFanclubRaw(a) {
-    const r = await findFanclubRaw0(a);
+  /* 이미 아는 가입 주소를 바로 다시 읽는다. 예전에는 갱신할 때마다 주소부터 새로 찾았는데, 공식 링크가 레이블 소개 화면뿐인 팀은
+     검색이 막히는 순간 갱신이 통째로 실패해 9일 묵은 회비가 남았다(운영 2026-12-23: 48팀 중 20팀, 주소는 모두 바로 열렸다) */
+  function knownEntry(a, prior) {
+    if (GUIDE_ENTRY[a.id]) return { entry: GUIDE_ENTRY[a.id], by: 'guide' };
+    const ok = prior?.found && exposeMembership(prior, a);
+    return ok?.found && (prior.entry || prior.home) ? { entry: prior.entry || prior.home, by: prior.discoveredBy } : null;
+  }
+  const sameSite = (a, b) => { try { return siteKey(new URL(a).host) === siteKey(new URL(b).host); } catch { return false; } };
+  async function readKnownFanclub(known, prior, official, found = null) {
+    const facts = await fanclubFacts(known.entry);
+    if (!facts || facts.error) throw new Error(facts?.error || 'empty facts');
+    const same = prior?.found && hostOf(prior.entry || prior.home) === hostOf(known.entry);
+    /* 접수 화면은 세 곳에서 모은다: 방금 공식 사이트에서 읽은 것, 가입 화면에 새로 걸린 링크, 전에 읽던 것. 전에 읽던 것만 다시 읽으면 새 접수를 놓친다 */
+    const old = new Map((same ? prior.pages || [] : []).map((pg) => [pg.url, pg]));
+    const pages = (found?.pages || []).filter((pg) => sameSite(pg.url, known.entry));
+    const fresh = await discoverFanclub(known.entry).then((d) => d?.tourLinks || []).catch(() => []);
+    const links = [...new Set([...fresh.filter((u) => sameSite(u, known.entry)), ...old.keys()])].filter((u) => !pages.some((pg) => pg.url === u)).slice(0, 8);
+    for (const u of links) {
+      try { const p = await fanclubSales(u, { fcName: facts.name || null }); if (p.sales.length || p.shows.length) pages.push(p); } catch (e) {
+        /* 잠깐 못 읽은 화면은 전에 읽은 시각 그대로 남긴다(하루가 지나면 접수로 내보내지 않는다). 없어진 화면(404·410)은 버린다 */
+        if (old.has(u) && !/HTTP (404|410)/.test(String(e?.message))) pages.push(old.get(u));
+      }
+    }
+    return { found: true, official, home: (same && prior.home) || known.entry, entry: known.entry, platform: facts.platform || (same && prior.platform) || null, tourLinks: links, facts, pages, ...(known.by ? { discoveredBy: known.by } : {}), checkedAt: new Date().toISOString() };
+  }
+  async function findFanclubRaw(a, prior = null) {
+    const r = await findFanclubRaw0(a, prior);
     if (!r?.found && r?.__fetchErr) { const e = new Error(`official site unreachable: ${r.__fetchErr}`); e.retry = true; throw e; }
     if (r && '__fetchErr' in r) delete r.__fetchErr;
     return r;
   }
-  async function findFanclubRaw0(a) {
+  async function findFanclubRaw0(a, prior = null) {
     const url = officialOf(a);
     /* 공식 사이트가 잠깐 죽어 있으면(503·시간 초과) '팬클럽 없음'이 아니라 '나중에 다시'다. 끝까지 못 찾으면 던져서 이전 값을 지킨다 */
     let fetchErr = null;
@@ -1537,6 +1571,14 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
        (nmb48.com, topjrecords.jp, ldh.co.jp/eng/management/… 같은 경우) */
     const weak = (x) => { try { const p = new URL(x.entry).pathname; return (p === '/' || p === '' || /\/management\/|\/artist\/[^/]+\/?$/.test(p)) && !x.facts?.name && !(x.facts?.fees && (x.facts.fees.annual || x.facts.fees.monthly || x.facts.fees.free)) && !/weverse|plusmember|familyclub/.test(x.entry); } catch { return false; } };
     if (fc?.found && weak(fc)) fc = { found: false, official: url, rejected: fc.entry, reason: 'not-a-join-page', checkedAt: new Date().toISOString() };
+    const known = knownEntry(a, prior);
+    const feesOf = (x) => x?.facts?.fees && (x.facts.fees.annual || x.facts.fees.monthly || x.facts.fees.free);
+    if (known && (!fc?.found || !feesOf(fc) || (known.by === 'guide' && hostOf(known.entry) !== hostOf(fc.entry || fc.home)))) {
+      try { return await readKnownFanclub(known, prior, url, fc?.found ? fc : null); } catch (e) {
+        /* 주소가 없어진 게 아니라 잠깐 안 열리는 것이면 검색으로 넘어가지 않고 이전 값을 지킨다 */
+        if (!fc?.found && !/HTTP (404|410)/.test(String(e?.message))) { fetchErr = e; return { found: false, official: url, __fetchErr: String(e?.message || e) }; }
+      }
+    }
     /* 한국 아티스트는 일본 팬이 가입할 일본 팬클럽·일본 멤버십을 찾는다.
        공식 링크가 Weverse 커뮤니티처럼 요금을 읽을 수 없는 곳이면 검색으로 한 번 더 */
     const noFees = (x) => !x?.facts?.fees || !(x.facts.fees.annual || x.facts.fees.monthly || x.facts.fees.free);
@@ -1579,13 +1621,18 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
     if (fetchErr && !fc?.found) return { ...(fc || { found: false, official: url }), __fetchErr: String(fetchErr?.message || fetchErr) };
     return fc;
   }
+  /* 확인한 사실의 신선도. 하루 안에 읽었으면 최신이고, 그 뒤 재확인이 실패했으면 failedAt 으로 함께 알린다(실패를 숨기지 않는다) */
+  const factCache = (c, now = Date.now()) => {
+    if (!c?.updatedAt || c.state === 'pending') return c;
+    return now - Date.parse(c.updatedAt) <= FC_FRESH_MS ? { ...c, state: 'fresh', lastError: null, ...(c.lastError ? { retrying: true, failedAt: c.checkedAt || null } : {}) } : { ...c, state: 'stale' };
+  };
   async function fanclubRaw(a, { budgetMs = 2500, peekOnly = false } = {}) {
-    if (peekOnly) { const pk = await peek(`fc-${a.id}`, { ttlMs: 6 * HOUR }); return pk?.fc ? exposeMembership({ ...pk.fc, cache: pk.cache }, a) : null; }
+    if (peekOnly) { const pk = await peek(`fc-${a.id}`, { ttlMs: 6 * HOUR }); return pk?.fc ? exposeMembership({ ...pk.fc, cache: factCache(pk.cache) }, a) : null; }
     const prior=await peek(`fc-${a.id}`);
     const parserChanged=prior?.fc?.found && prior.fc.factsRule!==FC_FACTS_RULE;
-    const r = await cached(`fc-${a.id}`, parserChanged ? 0 : 6 * HOUR, async () => ({ items: [], fc: await findFanclub(a), sources: [{ provider: 'official-site', ok: true }] }), { budgetMs,maxStaleMs:parserChanged?-1:null,staleWaitMs:budgetMs });
+    const r = await cached(`fc-${a.id}`, parserChanged ? 0 : 6 * HOUR, async () => ({ items: [], fc: await findFanclub(a, prior?.fc), sources: [{ provider: 'official-site', ok: true }] }), { budgetMs,maxStaleMs:parserChanged?-1:null,staleWaitMs:budgetMs });
     if(parserChanged && r?.fc?.factsRule===FC_FACTS_RULE && !r.cache?.lastError)r.cache={...r.cache,state:'fresh'};
-    return r?.fc ? exposeMembership({ ...r.fc, cache: r.cache }, a) : null;
+    return r?.fc ? exposeMembership({ ...r.fc, cache: factCache(r.cache) }, a) : null;
   }
 
   /* 팬클럽 선행·전용 접수 → 공연·티켓 목록과 같은 모양으로 */
@@ -1619,7 +1666,9 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
     const tours = [];
     for (const page of fc.pages || []) {
       const upcoming = (page.shows || []).filter((x) => x.date >= todayKst());
-      const current = !fc.cache?.lastError && !['stale','pending'].includes(fc.cache?.state);
+      /* 접수 기간은 그 화면을 하루 안에 실제로 읽었을 때만 내보낸다. 회비 화면이 최신이어도 접수 화면을 못 읽었을 수 있다 */
+      const read = Date.parse(page.checkedAt || fc.checkedAt || '');
+      const current = !fc.cache?.lastError && !['stale','pending'].includes(fc.cache?.state) && Number.isFinite(read) && now - read <= FC_FRESH_MS;
       const live = (page.sales || []).filter((x) => current && x.end && Date.parse(x.end) > now && !x.ended);
       const byDir = new Map();
       for (const sh of upcoming) {
@@ -1689,9 +1738,14 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
     const nm = norm(a.name);
     const tkey = (x) => norm(x.title).replace(/[≪≫<>《》「」【】()（）]/g, '').split(nm).join('').replace(/officialfanclub.*$/, '').slice(0, 16);
     const toursDedup = [];
+    /* 제목이 달라도(공지 「…開催決定！」 ↔ 특설 「DOME TOUR 2027 - 2028」) 날짜와 공연장이 절반 이상 같으면 같은 투어다 */
+    const sameShow = (x, y) => x.date === y.date && (vkey(x.venue).includes(vkey(y.venue)) || vkey(y.venue).includes(vkey(x.venue)));
+    const sameShows = (x, y) => { const p = x.shows || [], q = y.shows || []; const hit = q.filter((j) => p.some((i) => sameShow(i, j))).length; return hit >= 2 && hit * 2 >= Math.min(p.length, q.length); };
+    const joined = new Map(); // 합쳐진 쪽 화면 → 대표 투어
     for (const t of tours.sort((x, y) => (y.showCount || 0) - (x.showCount || 0))) {
-      const u = toursDedup.find((v) => v.direction === t.direction && (tkey(v).includes(tkey(t)) || tkey(t).includes(tkey(v))));
-      if (!u) { toursDedup.push(t); continue; }
+      const u = toursDedup.find((v) => v.direction === t.direction && (tkey(v).includes(tkey(t)) || tkey(t).includes(tkey(v)) || sameShows(v, t)));
+      if (!u) { toursDedup.push(t); joined.set(`${t.url}|${t.direction}`, t); continue; }
+      joined.set(`${t.url}|${t.direction}`, u);
       for (const sh of t.shows || []) if (!u.shows.some((x) => x.date === sh.date && (vkey(x.venue).includes(vkey(sh.venue)) || vkey(sh.venue).includes(vkey(x.venue))))) u.shows.push(sh);
       u.shows.sort((x, y) => String(x.date).localeCompare(String(y.date)));
       u.showCount = u.shows.length;
@@ -1705,9 +1759,10 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
     }
     // 창이 가리키는 공연의 제목도 짧은 쪽(합친 투어 제목)으로
     for (const w of windows) {
-      const u = toursDedup.find((v) => tkey(v).includes(tkey(w)) || tkey(w).includes(tkey(v)));
+      const u = joined.get(`${w.url}|${w.direction}`) || toursDedup.find((v) => tkey(v).includes(tkey(w)) || tkey(w).includes(tkey(v)));
       if (u) Object.assign(w, { title: u.title, tourId: u.id });
     }
+    windows.push(...mergeRounds(windows.splice(0)));
     windows.sort((x, y) => String(x.saleSortAt).localeCompare(String(y.saleSortAt)));
     return { windows, tours: toursDedup, trades };
   }
@@ -1739,7 +1794,7 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
     const origins = edition === 'jp' ? ['kr'] : edition === 'kr' ? ['jp'] : ['jp', 'kr'];
     const out = [];
     for (const o of origins) {
-      /* 로스터 전원(한국·일본 아티스트 모두). 아직 확인 안 한 팀은 warmFanclubs 가 차례로 채운다 */
+      /* 로스터 전원(한국·일본 아티스트 모두). 아직 확인 안 한 팀은 refreshFanclubFacts 가 차례로 채운다 */
       for (const a of await topArtists(o, 999)) {
         const fc = await fanclubRaw(a, { peekOnly: true }).catch(() => null);
         const ph = photos.get(a.id);
@@ -1749,7 +1804,7 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
         if (fc?.found) {
           const it = fcItems(a, fc);
           const open = it.windows.filter((w) => !w.isPublic);
-          out.push({ ...base, found: true, name: fc.facts?.name || null, entry: fc.entry || fc.home, home: fc.home, platform: fc.platform || fc.facts?.platform || null, fees: fc.facts?.fees || null, overseas: fc.facts?.overseas || 'unknown', payments: fc.facts?.payments || [], languages: fc.facts?.languages || [], residence: fc.facts?.residence || null, overseasJoin: fc.facts?.overseasJoin || null, image: fc.facts?.image || null, period: fc.facts?.period || null, saleOpen: fc.facts?.saleOpen ?? null, source: fc.facts?.url || fc.entry, checkedAt: fc.checkedAt || null, cache: fc.cache || null, open: open.slice(0, 40).map((w) => ({ label: w.saleType, end: w.closesAt, start: w.openSchedule?.[0]?.at || null, url: w.url, fcOnly: w.fcOnly, overseasOk: w.overseasOk, noJpPhone: w.noJpPhone })) });
+          out.push({ ...base, found: true, name: fc.facts?.name || null, entry: fc.entry || fc.home, home: fc.home, platform: fc.platform || fc.facts?.platform || null, fees: fc.facts?.fees || null, overseas: fc.facts?.overseas || 'unknown', payments: fc.facts?.payments || [], languages: fc.facts?.languages || [], verdict: fitVerdict(fc.facts?.verdict), residence: fc.facts?.residence || null, overseasJoin: fc.facts?.overseasJoin || null, image: fc.facts?.image || null, period: fc.facts?.period || null, saleOpen: fc.facts?.saleOpen ?? null, source: fc.facts?.url || fc.entry, checkedAt: fc.checkedAt || null, cache: fc.cache || null, open: open.slice(0, 40).map((w) => ({ label: w.saleType, end: w.closesAt, start: w.openSchedule?.[0]?.at || null, url: w.url, fcOnly: w.fcOnly, overseasOk: w.overseasOk, noJpPhone: w.noJpPhone })) });
         } else {
           out.push({ ...base, found: false, status: fc ? 'not_found' : 'unverified', reason: fc?.reason || null, cache: fc?.cache || null });
         }
@@ -1764,28 +1819,31 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
     return { items: out.filter((x) => best.get(key(x)) === x) };
   }
 
-  /* 로스터 전원을 차례로(한 번에 한 팀). 캐시가 살아 있는 팀은 건너뛰므로 두 번째부터는 금방 끝난다.
-     한국·일본을 번갈아 돌려 한쪽만 먼저 채워지지 않게 한다 */
-  let fcWarming = false;
-  const fcProgress = { total: 0, done: 0, found: 0, startedAt: null, finishedAt: null };
-  async function warmFanclubs() {
-    if (fcWarming) return;
-    fcWarming = true;
-    try {
-      const jp = await topArtists('jp', 999);
-      const kr = await topArtists('kr', 999);
-      const order = [];
-      for (let i = 0; i < Math.max(jp.length, kr.length); i++) { if (jp[i]) order.push(jp[i]); if (kr[i]) order.push(kr[i]); }
-      Object.assign(fcProgress, { total: order.length, done: 0, found: 0, startedAt: new Date().toISOString(), finishedAt: null });
-      for (const a of order) {
-        const fc = await fanclubRaw(a, { budgetMs: 90000 }).catch(() => null);
-        fcProgress.done++;
-        if (fc?.found) fcProgress.found++;
-      }
-      fcProgress.finishedAt = new Date().toISOString();
-    } finally { fcWarming = false; }
+  /* 가장 오래된 팀부터 몇 팀씩. 예전에는 한 번에 전원을 훑으면서 낡은 팀의 갱신을 모두 동시에 띄워 메모리가 뛰고 검색이 막혔다.
+     15분마다 10팀이면 전원을 약 3시간에 한 바퀴 돈다(팬클럽이 없는 팀은 하루 한 번) */
+  const fcProgress = { total: 0, done: 0, waiting: 0, failed: 0, finishedAt: null };
+  async function refreshFanclubFacts({ max = 10, now = Date.now } = {}) {
+    const list = [...await topArtists('jp', 999), ...await topArtists('kr', 999)];
+    const due = [];
+    for (const a of list) {
+      const pk = await peek(`fc-${a.id}`);
+      const age = pk?.cache?.updatedAt ? now() - Date.parse(pk.cache.updatedAt) : Infinity;
+      const tried = pk?.cache?.checkedAt ? now() - Date.parse(pk.cache.checkedAt) : Infinity;
+      const oldRule = pk?.fc?.found && pk.fc.factsRule !== FC_FACTS_RULE;
+      if (!(oldRule || age > (pk?.fc?.found ? 6 : 24) * HOUR) || (pk?.cache?.lastError && tried < HOUR)) continue;
+      due.push({ a, prior: pk?.fc || null, rank: (pk?.fc?.found || GUIDE_ENTRY[a.id] ? 0 : 1), age: oldRule ? Infinity : age });
+    }
+    due.sort((x, y) => x.rank - y.rank || (y.age === x.age ? 0 : y.age - x.age));
+    let ok = 0, failed = 0;
+    for (const { a, prior } of due.slice(0, max)) {
+      const e = await revalidate(`fc-${a.id}`, async () => ({ items: [], fc: await findFanclub(a, prior), sources: [{ provider: 'official-site', ok: true }] })).catch((err) => ({ lastError: String(err?.message || err) }));
+      if (e?.lastError) { failed++; console.warn(`[fanclub] ${a.name} 갱신 실패: ${String(e.lastError).slice(0, 140)}`); } else ok++;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    Object.assign(fcProgress, { total: list.length, done: list.length - due.length + ok, waiting: Math.max(0, due.length - ok), failed, finishedAt: new Date().toISOString() });
+    if (due.length) console.log(`[fanclub] 갱신 ${ok}팀 · 실패 ${failed} · 남은 차례 ${Math.max(0, due.length - max)}`);
+    return ok;
   }
-
   /* ---------- 상태 ---------- */
   async function status() {
     const keys = ['kr-visiting', 'kr-opens', 'kr-domestic', 'jp-kpop', 'news-kr', 'news-jp'];
@@ -1796,7 +1854,7 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
       out[k] = { count: (r.items || []).length, cache: r.cache, sources: r.sources };
     }
     await origins.ready();
-    return { media: { portraitRefresh: portraitRefresh.stats(), photoRefresh: photoRefresh.stats() }, sources: out, originCache: origins.map.size, classifyQueue: queue.length, classifiedVersion, fanclubs: { ...fcProgress }, realtime: { clients: clients.size, jobs: Object.fromEntries(Object.entries(syncState).map(([k, v]) => [k, { ...v, lastError: publicError(v?.lastError) }])), topics: lastByTopic } };
+    return { media: { portraitRefresh: portraitRefresh.stats(), photoRefresh: photoRefresh.stats() }, sources: out, originCache: origins.map.size, classifyQueue: queue.length, classifiedVersion, fanclubs: { ...fcProgress }, budget: scheduled.stats?.(), realtime: { clients: clients.size, jobs: Object.fromEntries(Object.entries(syncState).map(([k, v]) => [k, { ...v, lastError: publicError(v?.lastError) }])), topics: lastByTopic } };
   }
 
   /* ---------- 실시간 동기화 ----------
@@ -1858,7 +1916,7 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
       const now = Date.now();
       const live = (fc.pages || []).some((pg) => (pg.sales || []).some((w) => { const e = Date.parse(w.end || ''); const st = Date.parse(w.start || ''); return (!Number.isNaN(e) && e > now) || (!Number.isNaN(st) && st > now); }));
       if (!live) continue;
-      await revalidate(`fc-${a.id}`, async () => ({ items: [], fc: await findFanclub(a), sources: [{ provider: 'official-site', ok: true }] })).catch(() => {});
+      await revalidate(`fc-${a.id}`, async () => ({ items: [], fc: await findFanclub(a, fc), sources: [{ provider: 'official-site', ok: true }] })).catch(() => {});
       n++;
       await new Promise((r) => setTimeout(r, 1500));
     }
@@ -1873,6 +1931,7 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
     { name: 'kr-visiting', every: 10 * MIN, run: () => revalidate('kr-visiting', SRC_FN['kr-visiting']) },
     { name: 'kr-domestic', every: 20 * MIN, run: () => revalidate('kr-domestic', SRC_FN['kr-domestic']) },
     { name: 'fanclub-windows', every: 30 * MIN, run: () => refreshFanclubWindows() },
+    { name: 'fanclub-facts', every: 15 * MIN, first: 2 * MIN, run: () => refreshFanclubFacts() },
     { name: 'goods', every: 20 * MIN, first: 3 * MIN, run: () => refreshRecentGoods() },
     { name: 'roster-identity', every: 15 * MIN, first: 60_000, run: () => repairRoster({ max: 8 }) },
     { name: 'photos', every: 30 * MIN, first: 5 * MIN, run: () => fillPhotos(40) },
@@ -1927,8 +1986,7 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
       await tickets({ edition: 'jp' });
       await concerts({ edition: 'kr', scope: 'abroad' });
       await festivals({ edition: 'kr' }).catch(() => {});
-      // Photo sync already has its own recurring job. Membership checks must not queue behind it.
-      await warmFanclubs();
+      /* 팬클럽 회비·조건은 fanclub-facts 작업이 오래된 팀부터 나눠서 갱신한다 */
     } catch (e) {
       console.warn('[live] warm 실패', e?.message || e);
     }

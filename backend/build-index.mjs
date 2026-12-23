@@ -10,18 +10,20 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { initTokenizer, readingVariants } from './lib/readings.mjs';
+import { readTitles, readingVariants } from './lib/readings.mjs';
 import { phoneticKey, looseKey } from './lib/ko-ja.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DB = path.join(__dirname, '../db');
+/* 서버와 같은 저장 폴더를 쓴다. 예전에는 늘 저장소의 db 에 써서, 격리한 시험 서버가 원본 색인을 고쳤다 */
+const DB = process.env.LILAC_DB_DIR ? path.resolve(process.env.LILAC_DB_DIR) : path.join(__dirname, '../db');
 
 const readJson = async (name, fallback) => {
   try { return JSON.parse(await fs.readFile(path.join(DB, name), 'utf-8')); }
   catch { return fallback; }
 };
 
-const hasJa = (s) => /[ぁ-んァ-ヶ一-龥]/.test(String(s || ''));
+/* 영문·숫자·한글만 있는 제목은 분석기를 거쳐도 원문 그대로다. 그 밖의 글자(한자·가나·그리스 문자·×·＋)만 읽으러 보낸다 */
+const needsReading = (s) => /[^\x00-\x7F가-힣]/.test(String(s || ''));
 
 /** iTunes는 간헐적으로 빈 응답을 준다 */
 async function getJson(url, tries = 3) {
@@ -106,8 +108,29 @@ async function fetchDiscographies(terms) {
   return out;
 }
 
-export async function buildIndex() {
-  await initTokenizer();
+/* 이미 읽어 둔 제목은 다시 읽지 않는다. 처음 보는 제목만 별도 프로세스로 보낸다.
+   읽지 못한 제목은 pending 으로 남겨 다음 갱신에서 다시 읽는다 */
+async function readingsFor(titles, prev, read) {
+  const known = new Map();
+  for (const e of prev?.entries || []) if (e?.ja && Array.isArray(e.readings) && !e.pending) known.set(e.ja, e.readings);
+  const fresh = titles.filter((t) => needsReading(t) && !known.has(t));
+  const got = fresh.length ? await read(fresh) : [];
+  const out = new Map();
+  for (const t of titles) if (known.has(t)) out.set(t, { readings: known.get(t) });
+  fresh.forEach((t, i) => out.set(t, got ? { readings: got[i] } : { readings: readingVariants(t), pending: true }));
+  for (const t of titles) if (!out.has(t)) out.set(t, { readings: [t] });
+  return out;
+}
+
+/* 서버의 주기 갱신과 차트 수집이 같은 때 부르면 한 번만 만든다 */
+let building = null;
+export function buildIndex(options) {
+  building ||= buildIndexOnce(options).finally(() => { building = null; });
+  return building;
+}
+async function buildIndexOnce({ read = readTitles } = {}) {
+  let prev = null;
+  try { prev = JSON.parse(await fs.readFile(path.join(DB, 'search-index.json'), 'utf-8')); } catch { /* 최초 */ }
 
   const [charts, products, tracks, artists, events] = await Promise.all([
     readJson('charts.json', {}), readJson('products.json', []),
@@ -156,8 +179,9 @@ export async function buildIndex() {
 
   // 읽기·음가 키 생성
   const entries = [];
+  const readings = await readingsFor([...map.keys()], prev, read);
   for (const item of map.values()) {
-    const variants = readingVariants(item.ja);
+    const { readings: variants, pending } = readings.get(item.ja);
     const keys = new Set();
     // 원문 자체의 음가 (가타카나 제목·영문 제목 대응)
     const own = phoneticKey(item.ja);
@@ -177,6 +201,7 @@ export async function buildIndex() {
       artist: item.artist || undefined,
       readings: variants,
       keys: [...keys],
+      ...(pending ? { pending: true } : {}),
     });
   }
 
@@ -187,8 +212,6 @@ export async function buildIndex() {
      그걸 그대로 덮어써서 실제로 6,453건이던 색인이 975건으로 주저앉았다
      (한글 검색이 대부분 안 되는 상태가 된다).
      이전 색인보다 크게 줄었으면 쓰지 않고 그대로 둔다. */
-  let prev = null;
-  try { prev = JSON.parse(await fs.readFile(path.join(DB, 'search-index.json'), 'utf-8')); } catch { /* 최초 */ }
   const prevCount = prev?.entries?.length || 0;
   if (prevCount > 200 && entries.length < prevCount * 0.6) {
     console.warn(

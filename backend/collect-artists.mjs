@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { checkAppleIdentity, itunesThrottle } from './lib/live/artist-info.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DB = path.join(__dirname, '../db');
+const DB = process.env.LILAC_DB_DIR ? path.resolve(process.env.LILAC_DB_DIR) : path.join(__dirname, '../db');
 const PER_COUNTRY = Number(process.argv.find((a) => a.startsWith('--per='))?.split('=')[1]) || 20;
 
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';

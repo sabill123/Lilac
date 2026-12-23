@@ -6,7 +6,7 @@ import { toast } from '../ui';
 import type { Concert } from '../cards';
 const key = () => `lilac.follow-updates.${state.me?.id || 'guest'}`;
 export function followChoice() {
-  if (!state.me || !state.follows.length) return '';
+  if (!state.follows.length) return '';
   let enabled = false;
   try {
     enabled = localStorage.getItem(key()) === 'on';
@@ -29,7 +29,7 @@ export function installFollowAlerts() {
   let pending = false;
   async function scan(seed = false) {
     const id = key();
-    if (!state.me || !state.follows.length || pending || localStorage.getItem(id) !== 'on') return;
+    if (!state.follows.length || pending || localStorage.getItem(id) !== 'on') return;
     pending = true;
     try {
       const response = await api('/api/live/concerts?edition=all&scope=all&origin=all');
@@ -74,7 +74,7 @@ export function installFollowAlerts() {
   });
   onLive((u) => {
     try {
-      if (!state.me || localStorage.getItem(key()) !== 'on') return;
+      if (localStorage.getItem(key()) !== 'on') return;
       if (u.topic === 'fanclubs')
         for (const f of state.follows) {
           if (u.keys.includes('fc-' + f.artistId))

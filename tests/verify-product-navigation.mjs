@@ -41,7 +41,7 @@ checkLifecycle(h);
 // Negative control executes the same assertions with a broken cleanup implementation.
 assert.throws(()=>checkLifecycle(setup(source.replace("body.style.overflow = oldOverflow;","body.style.overflow = 'hidden';"))),/Expected values to be strictly equal/);
 const main=readFileSync(new URL('../frontend/src/app/main.ts',import.meta.url),'utf8');
-assert.match(main,/const MOBILE_NAV = \['home', 'concerts', 'fanclub', 'community', 'my'\]/);
+assert.match(main,/const MOBILE_NAV = \['home', 'fanclub', 'concerts', 'community', 'my'\]/);
 assert.match(main,/\.product-menu-links a/);
 assert.match(main,/cleanupProductNavigation\?\.\(\)/);
 assert.match(main,/mountProductNavigation\(\$\('hdr'\)\)/);

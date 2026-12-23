@@ -63,8 +63,8 @@ export function containerLimitMb(read = () => process.constrainedMemory?.() || 0
   return mb >= 128 && mb <= 65536 ? Math.round(mb) : 512;
 }
 /* 메모리 압박 감시. limitMb 를 넘으면 pressured() 가 true, 그 release 비율 아래로 내려오면 풀린다.
-   운영 인스턴스는 일본어 읽기 사전(kuromoji)과 수집 캐시 때문에 평소에도 430MB 안팎을 쓴다.
-   그래서 기준은 한도의 94%(512MB → 481MB)로 잡고, 해제는 그 97%로 둔다(낮게 잡으면 영영 풀리지 않는다). */
+   일본어 읽기 사전을 서버 안에 올리던 때는 평소에도 350~430MB를 썼다(2026-12-23부터 별도 프로세스가 읽고 끝난다).
+   기준은 한도의 94%(512MB → 481MB)로 잡고, 해제는 그 97%로 둔다(낮게 잡으면 영영 풀리지 않는다). */
 export function createPressure({ limitMb = Math.round(containerLimitMb() * 0.94), release = 0.97, read = () => process.memoryUsage().rss, everyMs = 5000, reportMs = 10 * 60_000, log = console.warn } = {}) {
   let hot = false, peak = 0, since = 0, shed = 0;
   const check = () => {

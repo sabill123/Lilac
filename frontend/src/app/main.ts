@@ -19,7 +19,7 @@ import { installFx, markRoute } from './fx';
 import { state, setEdition, setLang, onChange, loadSession } from './state';
 import type { Edition } from './state';
 import { t, getLocale } from './i18n';
-import { esc, icon, ago, toast, untilText, ticketNow, ticketInstant, setTicketTimeSource, fmtTime } from './ui';
+import { esc, icon, ago, toast, untilText, ticketNow, ticketInstant, setTicketTimeSource, setTicketTimeSync, fmtTime } from './ui';
 import { startLive, onLive, onLiveStatus, live, userBusy, relevance } from './live';
 import type { LiveTopic } from './live';
 import { initPlayer, markPlaying, localizePlayer } from './player';
@@ -51,6 +51,7 @@ import { renderHowto } from './pages/howto';
 import { navEnter, navRestoreScroll } from './nav-memory';
 /* 리뉴얼 층은 맨 마지막에 — 앞선 층의 버튼·칩·커뮤니티 표현을 정리한다 */
 import './cover-stage.css';
+import './journey.css';
 import './renewal.css';
 import './pilot/plan.css';
 import './membership/editorial.css';
@@ -63,20 +64,22 @@ let sitePromise: Promise<SiteModule> | null = null;
 const loadSite = () => (sitePromise ??= import('../site'));
 
 setTicketTimeSource(() => sharedServerClock().now());
+setTicketTimeSync(() => sharedServerClock().sync());
 
 const NAV = [
   { r: 'home', href: '#/', k: 'nav.home', ic: 'i-home' },
-  { r: 'community', href: '#/community', k: 'cm.nav', ic: 'i-users' },
+  /* 주 메뉴 순서 = 팬이 하는 순서: 가입 → 공연·예매 → 막힐 때 볼 자료 → 물어보기 */
   { r: 'fanclub', href: '#/fanclub', k: 'nav.fanclub', ic: 'i-heart' },
-  { r: 'howto', href: '#/howto', k: 'howto', ic: 'i-info' },
-  { r: 'assist', href: '#/assist', k: 'assist', ic: 'i-globe' },
   { r: 'concerts', href: '#/concerts', k: 'nav.concerts', ic: 'i-ticket' },
+  { r: 'howto', href: '#/howto', k: 'howto', ic: 'i-info' },
+  { r: 'community', href: '#/community', k: 'cm.nav', ic: 'i-users' },
+  { r: 'assist', href: '#/assist', k: 'assist', ic: 'i-globe' },
   { r: 'goods', href: '#/goods', k: 'nav.goods', ic: 'i-bag' },
   { r: 'news', href: '#/news', k: 'nav.news', ic: 'i-news' },
   { r: 'chart', href: '#/chart', k: 'nav.chart', ic: 'i-chart' },
   { r: 'artists', href: '#/artists', k: 'nav.artists', ic: 'i-mic' },
 ];
-const MOBILE_NAV = ['home', 'concerts', 'fanclub', 'community', 'my'];
+const MOBILE_NAV = ['home', 'fanclub', 'concerts', 'community', 'my'];
 let contentLocalization:ReturnType<typeof installContentLocalization>|null=null;
 let cleanupHeaderClock: (()=>void)|undefined;
 let cleanupProductNavigation: (() => void) | undefined;
