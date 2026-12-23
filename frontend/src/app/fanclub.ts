@@ -96,7 +96,7 @@ export function fanclubSection(fc: Fanclub | null, artist: { id: string | null; 
   return `<section class="sec fc" id="fanclub">
     <div class="sec-head"><h2>${t('fc.title')}</h2></div>
     <a class="fcp-card" href="${esc(href)}">
-      ${img(f?.image || artist.photo || null, '', 'fcp-img', { ratio: '1/1', initial: club })}
+      ${img(f?.image || artist.photo || null, '', 'fcp-img', { w: f?.image ? 0 : 480, ratio: '1/1', initial: club })}
       <span class="fcp-body">
         ${PLATFORM_NAME[plat] ? `<span class="fcp-kicker">${esc(PLATFORM_NAME[plat])}</span>` : ''}
         <b class="fcp-name">${esc(club)}</b>

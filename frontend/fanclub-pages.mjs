@@ -20,6 +20,7 @@ const T = {
   title: (g) => [`${g.name} 팬클럽 가입 방법 · ${g.club} 회비·결제·갱신`, `${g.name} ファンクラブ入会方法 · ${g.club} 会費・支払い・更新`],
   ovs: ['일본 밖에 사는 경우 (한국 등)', '日本国外にお住まいの場合'],
   jp: ['일본에 사는 경우', '日本にお住まいの場合'],
+  both: ['공식 표기 회비', '公式記載の会費'],
   noOvs: ['일본 밖 거주자용 코스는 따로 확인된 것이 없습니다. 가입 전에 공식 입회 안내에서 「日本以外にお住まいの方」「海外」 표기를 확인하세요.', '日本国外在住者向けのコースは確認できていません。入会前に公式案内の「日本以外にお住まいの方」「海外」の記載をご確認ください。'],
   pay: ['결제', '支払い'], renew: ['갱신·해지', '更新・解約'],
   tax: { in: ['세금 포함', '税込'], ex: ['세금 별도', '税別'], unknown: ['세금 표기 미확인', '税表記は未確認'] },
@@ -59,9 +60,10 @@ export function guidePage({ id, g, checked, direct }, j, others) {
   return `${head({ lang, title, desc, url, alt, ld })}${top(lang, j, alt[j ? 'ko' : 'ja'])}<main>
 <p class="k">${T.kicker[j]}</p><h1>${esc(g.name)}</h1><p class="club" data-content-original>${esc(g.club)}</p><p class="how">${esc(how)}</p>
 ${g.intro?.[j] ? `<p class="lede">${esc(g.intro[j])}</p>` : ''}
+${g.caution?.[j] ? `<p class="warn">${esc(g.caution[j])}</p>` : ''}
 <p class="acts">${entry ? `<a class="btn s" href="${esc(entry)}" target="_blank" rel="noopener nofollow">${T.official[j]} ↗</a>` : ''}<a class="btn l" href="/#/fanclub/${encodeURIComponent(id)}">${T.inApp[j]}</a></p>
 <section><h2>${T.ovs[j]}</h2>${ovs}</section>
-${g.jp?.length ? `<section><h2>${T.jp[j]}</h2>${g.jp.map((p) => planHtml(p, j)).join('')}</section>` : ''}
+${g.jp?.length ? `<section><h2>${(!g.ovs && g.overseas === 'yes' ? T.both : T.jp)[j]}</h2>${g.jp.map((p) => planHtml(p, j)).join('')}</section>` : ''}
 ${g.steps?.length ? `<section><h2>${T.steps[j]}</h2><ol class="steps">${g.steps.map((s) => `<li><div>${esc(s[j])}</div></li>`).join('')}</ol></section>` : ''}
 ${g.unknown?.length ? `<section><h2>${T.unknown[j]}</h2><ul class="un">${g.unknown.map((u) => `<li>${esc(u[j])}</li>`).join('')}</ul></section>` : ''}
 ${links.length ? `<section><h2>${T.sources[j]}</h2><p class="src">${links.map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener nofollow">${esc(host(u))} ↗</a>`).join('')}</p></section>` : ''}

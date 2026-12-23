@@ -89,7 +89,7 @@ function fanclubCard(f: FanclubItem, open: number) {
   const koUi = (f.languages || []).includes('한국어');
   const fee = plan?plan.price+'<small>'+esc(plan.title[+(getLocale()==='ja')])+'</small>':feeOf(f);
   return `<li><a class="h-fc" href="#/fanclub/${encodeURIComponent(f.artistId)}">
-    ${img(g?.photo || f.image || f.photo, '', 'square', { ratio: '4/3', initial: f.artist })}
+    ${img(g?.photo || f.image || f.photo, '', 'square', { w: g?.photo || !f.image ? 480 : 0, ratio: '4/3', initial: f.artist })}
     <span class="h-fc-body">
       <span class="h-fc-artist">${esc(artistName({ name: f.artist, nameOriginal: f.artistLatin || null }))}</span>
       <b class="h-fc-name">${esc(g?.club||f.name || L('공식 팬클럽', '公式ファンクラブ'))}</b>
@@ -308,7 +308,7 @@ async function paintTalk(root: HTMLElement, ed: string, alive: () => boolean) {
     ? `<ul class="mini-list">${rows.map((x) => `<li><a href="#/community/${encodeURIComponent(x.board)}/${x.no}"><span class="mh">${esc(gname(x.gallery))}</span><span class="mt">${esc(x.title)}</span>${x.cmt ? `<em class="rc">[${x.cmt}]</em>` : ''}</a><span class="mu">${x.up ? `${icon('i-up', 'ic xs')}${x.up}` : ''}</span><time>${esc(when(x.at))}</time></li>`).join('')}</ul>`
     : `<div class="h-talk-empty"><p>${esc(ct('home.talkEmpty'))}</p><a class="v2-btn is-primary" href="#/community">${L('커뮤니티 둘러보기', 'コミュニティへ')}</a></div>`;
   const top: { id: string; artist: { name: string; nameOriginal?: string | null; photo?: string | null; artwork?: string | null }; posts: number; week: number }[] = (gals?.items || []).slice(0, 6);
-  rank.innerHTML = top.map((g, i) => `<li><span class="rk">${i + 1}</span><a href="#/community/${encodeURIComponent(g.id)}">${img(g.artist.photo || g.artist.artwork, '', 'round', { ratio: '1/1', initial: g.artist.name })}<b>${esc(artistName(g.artist))}</b></a><em>${g.posts ? esc(ct('gal.posts', { n: g.posts })) : ''}</em></li>`).join('');
+  rank.innerHTML = top.map((g, i) => `<li><span class="rk">${i + 1}</span><a href="#/community/${encodeURIComponent(g.id)}">${img(g.artist.photo || g.artist.artwork, '', 'round', { w: 160, ratio: '1/1', initial: g.artist.name })}<b>${esc(artistName(g.artist))}</b></a><em>${g.posts ? esc(ct('gal.posts', { n: g.posts })) : ''}</em></li>`).join('');
 }
 
 export function leaveHome() {

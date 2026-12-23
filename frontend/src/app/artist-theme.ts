@@ -6,6 +6,8 @@
  *    사진을 읽지 못하면 아티스트 id 로 정한 색을 쓴다. 로스터에 새 아티스트가 들어와도 자동으로 적용된다.
  *  · 글자색은 대비 4.5:1 이상이 되도록 계산해서 정한다(손으로 고르지 않는다). */
 
+import { photoSrc } from './ui';
+
 export interface ArtistTheme {
   key: string; signature: boolean;
   accent: string; on: string; ink: string; soft: string; line: string; deep: string;
@@ -160,8 +162,10 @@ function vividFromPhoto(src: string): Promise<string | null> {
         done(rgbToHex([top.r / top.w, top.g / top.w, top.b / top.w]));
       } catch { done(null); }
     };
-    im.onerror = () => { clearTimeout(timer); done(null); };
-    im.src = `/api/live/img?u=${encodeURIComponent(src)}`;
+    /* 공식 사진은 줄인 판으로 색만 읽고, 줄인 판이 없는 포스터는 중계한 원본으로 읽는다 */
+    const proxied = `/api/live/img?u=${encodeURIComponent(src)}`, small = photoSrc(src, 160);
+    im.onerror = () => { if (im.src.endsWith(proxied)) { clearTimeout(timer); done(null); } else im.src = proxied; };
+    im.src = small.startsWith('/api/live/img') ? small : proxied;
   }));
   return photoCache.get(src)!;
 }

@@ -112,7 +112,7 @@ function card(n: Notice, r: Round, a: Answers | null, now: number | null, ok: bo
 export async function renderPlan(root: HTMLElement, alive: () => boolean, slug?: string) {
   const n = notices.find((x) => x.slug === slug);
   if (!n) {
-    root.innerHTML = directory();
+    root.innerHTML = directory().replace('<h2>', '<h1>').replace('</h2>', '</h1>');
     return;
   }
   const archived = n.rounds.every((r) => 'archive' in r && r.archive);

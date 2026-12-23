@@ -35,6 +35,10 @@ export type Guide = {
   ovsNote?: Text;
   unknown?: [string, string][];
   platform?: string;
+  /* 가입 안내와 다른 사이트에 있는, 직접 확인한 등록 주소의 앞부분 */
+  register?: string;
+  /* 결제 전에 꼭 알아야 하는, 공식 페이지끼리 어긋나는 안내. 금액 바로 아래에 보인다 */
+  caution?: Text;
 };
 /* 입회금만 따로 적힌 줄은 대표 금액이 아니다(「성시경 1,100円」처럼 연회비로 읽힌다). 회비 줄을 대표로 쓴다 */
 export const isJoinFee = (p: Plan) => /^(입회금|入会金)/.test(p.title[0]) || /^入会金/.test(p.title[1]);

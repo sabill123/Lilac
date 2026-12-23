@@ -1,7 +1,7 @@
 import {guide} from '../membership/guides';
 import { getLocale } from '../i18n';
 import { state } from '../state';
-import { esc, ticketNow } from '../ui';
+import { esc, ticketNow, photoSrc, photoFallback, PHOTO_ERROR } from '../ui';
 import notices from './notices.json';
 import sources from './sources.json';
 import { phase } from './rules';
@@ -74,7 +74,7 @@ export function directory(query = '', emergency = false) {
   return `<section class="pl-list" translate="no"><h2>${emergency ? l('저장된 공식 안내', '保存済みの公式案内') : l('해외 팬 응모 안내', '海外ファンの申込案内')}</h2>${rows
     .map((n) => {
       const next = n.rounds.find((r) => phase(r, ticketNow()) !== 'closed');
-      const photo=guide(n.artist)?.photo;return `<div data-band="${esc(n.artist)}"><a href="${route(n)}">${photo?`<img src="${esc(photo)}" loading="lazy" alt="" referrerpolicy="no-referrer" onerror="this.remove()">`:""}<b>${esc(n.name)} · ${tr(n.city)}<small>${esc(n.title)}</small></b><span>${next ? l('공고상 마감', '告知上の締切') + ' ' + fmt(next.end) : l('지난 접수 · 조건 보기', '過去の受付・条件を見る')} →</span></a>${emergency ? ext(source(n.proof[0]).url, l('공식 공지', '公式発表')) : ''}</div>`;
+      const photo=guide(n.artist)?.photo;return `<div data-band="${esc(n.artist)}"><a href="${route(n)}">${photo?`<img src="${esc(photoSrc(photo,480))}"${photoFallback(photo,photoSrc(photo,480))} loading="lazy" alt="" referrerpolicy="no-referrer" onerror="${PHOTO_ERROR}">`:""}<b>${esc(n.name)} · ${tr(n.city)}<small>${esc(n.title)}</small></b><span>${next ? l('공고상 마감', '告知上の締切') + ' ' + fmt(next.end) : l('지난 접수 · 조건 보기', '過去の受付・条件を見る')} →</span></a>${emergency ? ext(source(n.proof[0]).url, l('공식 공지', '公式発表')) : ''}</div>`;
     })
     .join('')}</section>`;
 }

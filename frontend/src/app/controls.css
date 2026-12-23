@@ -11,7 +11,7 @@
 }
 #hdr.hdr[data-on-cover] {
   --tool-fg:white; --tool-bg:rgb(26 19 37 / .66); --tool-hover:rgb(26 19 37 / .72);
-  --tool-ring:#fff; --tool-edge:rgb(255 255 255 / .32); --tool-active:#e7d7ff;
+  --tool-ring:#fff; --tool-edge:rgb(255 255 255 / .62); --tool-active:#e7d7ff;
 }
 #hdr.hdr .hdr-in {gap:16px;display:flex;align-items:center}
 #hdr.hdr .hdr-tools {gap:10px;align-items:center}
@@ -142,7 +142,7 @@
 #page .cover-community .ic {width:21px;height:21px}
 #page .cover-community:hover {color:#241238;background:#e2cbff}
 #page .cover-arrows {gap:8px}
-#page .cover-arrows button,#page .cover-mobile-select select {background:rgb(31 22 42 / .42);box-shadow:inset 0 0 0 1px rgb(255 255 255 / .38);backdrop-filter:blur(12px);color:white}
+#page .cover-arrows button,#page .cover-mobile-select select {background:rgb(31 22 42 / .62);box-shadow:inset 0 0 0 1px rgb(255 255 255 / .66);backdrop-filter:blur(12px);color:white}
 #page .cover-arrows button .ic {width:21px;height:21px}
 #page .cover-arrows [data-cover-motion] {color:var(--act-ink);background:white;box-shadow:none}
 #page .cover-arrows [data-cover-motion] .ic {width:18px;height:18px}

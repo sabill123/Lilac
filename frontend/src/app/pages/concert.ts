@@ -237,6 +237,17 @@ function paint(root: HTMLElement, alive: () => boolean, c: Fest, r: DetailRespon
   pd.querySelectorAll<HTMLElement>('[data-go]').forEach((el) => el.addEventListener('click', () => { pick(el.dataset.go!); pd.querySelector('#pdTab')!.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' }); }));
 
   /* 요약 바: 정보 영역 아래로 스크롤하면 내려온다 */
+  /* 가로로 만든 포스터는 세로 칸에서 제목이 잘리므로 그림 비율대로 칸을 바꾼다 */
+  const box = pd.querySelector<HTMLElement>('.tl-pd-imgbox:not(.is-photo)'), poster = box?.querySelector<HTMLImageElement>(':scope > img');
+  const fit = () => {
+    if (!box || !poster?.naturalWidth) return;
+    const ratio = poster.naturalWidth / poster.naturalHeight;
+    if (ratio < 1.05) return;
+    box.style.setProperty('--pd-ratio', String(Math.min(ratio, 2.4)));
+    box.classList.add('is-wide');
+  };
+  if (poster?.complete) fit(); else poster?.addEventListener('load', fit, { once: true });
+
   const sum = pd.querySelector<HTMLElement>('#pdSum')!;
   const info = pd.querySelector<HTMLElement>('#pdInfo')!;
   const onScroll = () => {

@@ -23,7 +23,8 @@ export function sourceLanguageFor(text:string,target:ContentLanguage):SourceLang
  if(!JA.test(text)&&!KO.test(text)&&/[A-Za-z]{3,}\s+[A-Za-z]{3,}/.test(text))return 'en';
  return null;
 }
-export function localizeTerms(text:string,target:ContentLanguage){let result=text;if(target==='ja')result=result.replace(/일반\s*예매일?/g,'一般発売').replace(/티켓\s*오픈일?/g,'発売日');const pairs=TERMS.map(([ja,ko])=>target==='ko'?[ja,ko]:[ko,ja]).sort((a,b)=>b[0].length-a[0].length);for(const[from,to]of pairs)result=result.split(from).join(to);return result;}
+const TERM_PAIRS:Partial<Record<ContentLanguage,string[][]>>={};
+export function localizeTerms(text:string,target:ContentLanguage){let result=text;if(target==='ja')result=result.replace(/일반\s*예매일?/g,'一般発売').replace(/티켓\s*오픈일?/g,'発売日');const pairs=TERM_PAIRS[target]||=TERMS.map(([ja,ko])=>target==='ko'?[ja,ko]:[ko,ja]).sort((a,b)=>b[0].length-a[0].length);for(const[from,to]of pairs)result=result.split(from).join(to);return result;}
 /** Quoted work spans (「…」, 『…』, “…”, ‘…’, "…") are kept verbatim, conservatively: 1–40 chars, no line break, no nested quotes and no
  *  sentence punctuation (。、，,), no edge whitespace, and ‘…’/"…" not glued to Latin letters (rock’n’roll, 5" x 7"). New titles
  *  need no dictionary: the quote marks are the signal. */
@@ -42,7 +43,7 @@ export function protectContent(text:string,target:ContentLanguage,identities:str
  const literals:string[]=[];const token=(s:string)=>{const i=literals.push(s)-1;return `ZXQ${i}QXZ`;};
  // Protect target-language runs too: translation must not paraphrase already-localized eligibility/conditions.
  let prepared=text.replace(literalPattern,token);
- const identitySet=[...new Set(identities)].filter(x=>x.length>=2).sort((a,b)=>b.length-a.length);
+ const identitySet=[...new Set(identities)].filter(x=>x.length>=2&&prepared.includes(x)).sort((a,b)=>b.length-a.length);
  for(const name of identitySet)if(prepared.includes(name)&&!/ZXQ\d+QXZ/.test(name))prepared=prepared.split(name).join(token(name));
  prepared=prepared.replace(target==='ko'?/[가-힣][가-힣\s·+]*(?:[가-힣])?/g:/[\u3040-\u30ff\u3400-\u9fff][\u3040-\u30ff\u3400-\u9fff\s・＋]*(?:[\u3040-\u30ff\u3400-\u9fff])?/g,token);
  return{prepared,literals};
@@ -50,17 +51,35 @@ export function protectContent(text:string,target:ContentLanguage,identities:str
 export function restoreContent(text:string,literals:string[]):string|null{
  let out=text;for(let i=0;i<literals.length;i++){const re=new RegExp(`Z\\s*X\\s*Q\\s*${i}\\s*Q\\s*X\\s*Z`,'gi');const found=out.match(re);if(found?.length!==1)return null;out=out.replace(re,()=>literals[i]);}if(/ZXQ\d+QXZ/i.test(out))return null;return out;
 }
+/* 이름 목록에서 나오는 값은 글자 조각마다 다시 만들지 않는다. 홈 한 번에 수천 번 불려 메인 스레드를 수 초 막았다(2026-12-23 실측).
+   목록은 같은 배열 안에서 늘거나 이름이 채워지므로 배열이 아니라 내용으로 같은지 본다. */
+interface NameIndex{forms:Set<string>;joined:string;latin:Set<string>;unread:DisplayArtist[];ko?:Substitution[];ja?:Substitution[];koIds?:string[];jaIds?:string[]}
+interface Substitution{source:string;desired:string;re:RegExp;twice:RegExp}
+const nameFields=['id','name','nameOriginal','nameKo','nameJa','readingKana','readingSourceUrl','venue'] as const;
+let lastNames:{rows:unknown[];index:NameIndex}|null=null;
+function nameIndex(artists:DisplayArtist[]):NameIndex{
+ if(lastNames&&lastNames.rows.length===artists.length*nameFields.length){const rows=lastNames.rows;let i=0,same=true;
+  for(const a of artists){for(const k of nameFields)if(rows[i++]!==a[k]){same=false;break;}if(!same)break;}if(same)return lastNames.index;}
+ const forms=new Set(artists.flatMap(a=>[a.name,a.nameOriginal,a.nameKo,a.nameJa]).filter((x):x is string=>!!x));
+ const latin=new Set(artists.flatMap(a=>[a.name,a.nameOriginal]).filter((x):x is string=>!!x&&/^[\x20-\x7e]+$/.test(x)).map(x=>x.trim()));
+ const index:NameIndex={forms,joined:[...forms].join('\u0002'),latin,unread:artists.filter(a=>!a.nameKo&&!!nameReading(a.readingKana||a.name,'ko'))};
+ lastNames={rows:artists.flatMap(a=>nameFields.map(k=>a[k])),index};return index;
+}
 /** Runs fn with every known work title hidden behind an opaque private-use marker, then restores the titles byte-for-byte.
  *  A text that is exactly an artist identity is left visible so a self-titled work never blocks artist localization. */
 export function shieldWorks(text:string,works:string[],artists:DisplayArtist[],fn:(shielded:string)=>string):string{
- const forms=new Set(artists.flatMap(a=>[a.name,a.nameOriginal,a.nameKo,a.nameJa]).filter(Boolean));if(forms.has(text.trim()))return fn(text);const hidden:string[]=[];
- const shielded=[...new Set(works)].filter(w=>w.length>=2&&!forms.has(w)&&![...forms].some(f=>f.includes(w))).sort((a,b)=>b.length-a.length).reduce((acc,w)=>acc.includes(w)?acc.split(w).join('\uE000'+String.fromCharCode(0xE100+hidden.push(w)-1)+'\uE001'):acc,text);
+ const {forms,joined}=nameIndex(artists);if(forms.has(text.trim()))return fn(text);const hidden:string[]=[];
+ const shielded=[...new Set(works)].filter(w=>w.length>=2&&text.includes(w)&&!joined.includes(w)).sort((a,b)=>b.length-a.length).reduce((acc,w)=>acc.includes(w)?acc.split(w).join('\uE000'+String.fromCharCode(0xE100+hidden.push(w)-1)+'\uE001'):acc,text);
  return fn(shielded).replace(/\uE000([\uE100-\uF8FF])\uE001/g,(_,c:string)=>hidden[c.charCodeAt(0)-0xE100]);
+}
+const escapeRe=(x:string)=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+function substitutionsFor(artists:DisplayArtist[],target:ContentLanguage):Substitution[]{
+ const index=nameIndex(artists);return index[target]||=(artists.flatMap(a=>{const desired=(target==='ko'?a.nameKo:a.nameJa||(!KO.test(a.nameOriginal||'')?a.nameOriginal:null))||(target==='ja'&&a.venue?venueReading(a.name):nameReading(target==='ko'&&a.readingKana?a.readingKana:a.name,target));return desired?[a.name,a.nameOriginal,a.nameKo,a.nameJa].filter((x):x is string=>!!x&&x!==desired).map(source=>({source,desired})):[];}).sort((a,b)=>b.source.length-a.source.length)).map(({source,desired})=>({source,desired,re:/^[A-Za-z0-9 ]+$/.test(source)?new RegExp(`(?<![A-Za-z0-9])${escapeRe(source)}(?![A-Za-z0-9])`,'g'):new RegExp(escapeRe(source),'g'),twice:new RegExp('('+escapeRe(desired)+')\\s+\\1','g')}));
 }
 export function resolveNames(text:string,target:ContentLanguage,artists:DisplayArtist[],works:string[]=[]){
  // A work title is not an artist: never rewrite inside it, even when an artist name is a substring (or the whole) of it.
- return shieldWorks(text,works,artists,shielded=>{let out=shielded;const substitutions=artists.flatMap(a=>{const desired=(target==='ko'?a.nameKo:a.nameJa||(!KO.test(a.nameOriginal||'')?a.nameOriginal:null))||(target==='ja'&&a.venue?venueReading(a.name):nameReading(target==='ko'&&a.readingKana?a.readingKana:a.name,target));return desired?[a.name,a.nameOriginal,a.nameKo,a.nameJa].filter((x):x is string=>!!x&&x!==desired).map(source=>({source,desired})):[];}).sort((a,b)=>b.source.length-a.source.length);
- for(const {source,desired}of substitutions){const escaped=source.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');const re=/^[A-Za-z0-9 ]+$/.test(source)?new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`,'g'):new RegExp(escaped,'g');out=out.replace(re,()=>desired);const d=desired.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');out=out.replace(new RegExp('('+d+')\\s+\\1','g'),'$1');}return out;});
+ return shieldWorks(text,works,artists,shielded=>{let out=shielded;const substitutions=substitutionsFor(artists,target);
+ for(const {source,desired,re,twice}of substitutions){if(out.includes(source))out=out.replace(re,()=>desired);if(out.includes(desired))out=out.replace(twice,'$1');}return out;});
 }
 export async function translateContent(text:string,target:ContentLanguage,translatorFor:(source:SourceLanguage)=>Promise<DeviceTranslator|null>,artists:DisplayArtist[]=[],works:string[]=[]):Promise<{text:string;method:'names'|'terms'|'device'|'original'}>{
  works=[...works,...quotedWorks(text)];
@@ -69,7 +88,7 @@ export async function translateContent(text:string,target:ContentLanguage,transl
  // Do not translate a Latin official brand or a verified target name again.
  if(exactIdentity)return{text:terms,method:terms!==text?'names':'original'};
  if(!source)return{text:terms,method:terms!==text?'terms':'original'};
- const identities=artists.flatMap(a=>{const targetName=(target==='ko'?a.nameKo:a.nameJa)||nameReading(a.name,target);return [targetName||a.name,...[a.name,a.nameOriginal].filter(x=>x&&/^[\x20-\x7e]+$/.test(x))].filter((x):x is string=>!!x);});
+ const index=nameIndex(artists),identities=index[target==='ko'?'koIds':'jaIds']||=artists.flatMap(a=>{const targetName=(target==='ko'?a.nameKo:a.nameJa)||nameReading(a.name,target);return [targetName||a.name,...[a.name,a.nameOriginal].filter(x=>x&&/^[\x20-\x7e]+$/.test(x))].filter((x):x is string=>!!x);});
  const protectedText=protectContent(terms,target,[...identities,...works]),translator=await translatorFor(source);if(!translator)return{text:terms,method:terms!==text?'terms':'original'};
  // The model NEVER sees literal placeholders. Reassemble protected values ourselves,
  // so even a model that deletes/duplicates/reorders tokens cannot corrupt prices, dates or brands.
@@ -86,21 +105,27 @@ const STORE='lilac.public-content.v9';
 export function installContentLocalization(options:{locale:()=>ContentLanguage;root:HTMLElement;controls:()=>HTMLElement|null;identities?:()=>DisplayArtist[];fetch?:typeof fetch;factory?:Factory;storage?:Storage|null}){
  const owner=Symbol.for('lilac.content-localization');const controlledRoot=options.root as HTMLElement&{[key:symbol]:{destroy:()=>void}|undefined};controlledRoot[owner]?.destroy();
  const request=options.fetch||fetch,factory=options.factory||(globalThis as unknown as{Translator?:Factory}).Translator;
- const cache=new Map<string,string>(),records=new WeakMap<Text,{source:string;shown:string;locale:string;busy:boolean;revision:number}>(),activeNodes=new Set<Text>();
+ const cache=new Map<string,string>(),records=new WeakMap<Text,{source:string;shown:string;locale:string;busy:boolean;revision:number;clean?:object}>(),activeNodes=new Set<Text>();
  const models=new Map<string,Promise<DeviceTranslator|null>>();let artists:DisplayArtist[]=[],locale=options.locale(),revision=0,originalMode=false,dead=false,queued=false,running=0,waiting=0,failed=0,available=false,needsDownload=false;
- const downloadSources=new Set<SourceLanguage>();const works=new Set<string>();let namesUnavailable=false;const rosterIds=new Set<string>();const localIdentities=new Map<string,DisplayArtist>();
- const attributeRecords=new Map<Element,Map<string,{source:string;shown:string;locale:string}>>();let attributesBusy=false,attributeWorkPending=false,preparing=false;
+ const downloadSources=new Set<SourceLanguage>();const works=new Set<string>();let worksText='';let namesUnavailable=false;const rosterIds=new Set<string>();const localIdentities=new Map<string,DisplayArtist>();
+ const attributeRecords=new Map<Element,Map<string,{source:string;shown:string;locale:string;clean?:object}>>();let attributesBusy=false,attributeWorkPending=false,preparing=false;
  const queue:Text[]=[],nameFlights=new Set<string>(),nameDone=new Set<string>();let saveTimer:ReturnType<typeof setTimeout>|undefined;
  let storage:Storage|null=null;try{storage=options.storage===undefined?globalThis.localStorage:options.storage;}catch{}
  const misses=new Set<Text>();let hardErrors=0;
  try{const saved=JSON.parse(storage?.getItem(STORE)||'[]');if(Array.isArray(saved))for(const row of saved.slice(-800))if(Array.isArray(row)&&row.length===2&&row.every(x=>typeof x==='string'&&x.length<6000))cache.set(row[0],row[1]);}catch{}
  const routeAllowed=()=>ROUTES.has((location.hash.replace(/^#\/?/,'').split(/[/?]/)[0]||''))&&!document.body.classList.contains('site-mode');
  const eligible=(node:Text)=>{const p=node.parentElement;return !!p&&options.root.contains(p)&&!p.closest(EXCLUDE)&&!!node.data.trim()&&node.data.length<2200&&!p.closest('details:not([open])')&&!p.closest('.talk-body');};
- const key=(s:string)=>{let signature=2166136261;for(const a of artists)if([a.name,a.nameOriginal,a.nameKo,a.nameJa].some(x=>x&&s.includes(x))){const binding=a.id+'|'+(locale==='ko'?a.nameKo:a.nameJa)+'|'+(a.readingKana||'')+'|'+a.name;for(let i=0;i<binding.length;i++)signature=Math.imul(signature^binding.charCodeAt(i),16777619);}for(const w of works)if(s.includes(w))for(let i=0;i<w.length;i++)signature=Math.imul(signature^w.charCodeAt(i),16777619);return CONTENT_LOCALIZATION_VERSION+'|'+locale+'|'+(signature>>>0).toString(36)+'|'+s;};
+ /* 「바꿀 것이 없다」고 본 글은 이름·곡 목록·언어가 그대로인 동안 다시 검사하지 않는다. 화면이 조금 바뀔 때마다 모든 글을 새로 검사했다 */
+ let stamp={index:null as NameIndex|null,works:'',locale:'',revision:-1};
+ const current=()=>{const index=nameIndex(artists);if(stamp.index!==index||stamp.works!==worksText||stamp.locale!==locale||stamp.revision!==revision)stamp={index,works:worksText,locale,revision};return stamp;};
+ /* 같은 글의 캐시 키는 이름·곡 목록이 그대로인 동안 다시 계산하지 않는다 */
+ const keys=new Map<string,string>();let keysFor:NameIndex|null=null,keysWorks='',keysLocale='';
+ const key=(s:string)=>{const index=nameIndex(artists);if(index!==keysFor||keysWorks!==worksText||keysLocale!==locale||keys.size>4000){keys.clear();keysFor=index;keysWorks=worksText;keysLocale=locale;}let hit=keys.get(s);if(!hit)keys.set(s,hit=makeKey(s));return hit;};
+ const makeKey=(s:string)=>{let signature=2166136261;for(const a of artists)if([a.name,a.nameOriginal,a.nameKo,a.nameJa].some(x=>x&&s.includes(x))){const binding=a.id+'|'+(locale==='ko'?a.nameKo:a.nameJa)+'|'+(a.readingKana||'')+'|'+a.name;for(let i=0;i<binding.length;i++)signature=Math.imul(signature^binding.charCodeAt(i),16777619);}for(const w of works)if(s.includes(w))for(let i=0;i<w.length;i++)signature=Math.imul(signature^w.charCodeAt(i),16777619);return CONTENT_LOCALIZATION_VERSION+'|'+locale+'|'+(signature>>>0).toString(36)+'|'+s;};
  function save(){clearTimeout(saveTimer);saveTimer=setTimeout(()=>{try{while(cache.size>800)cache.delete(cache.keys().next().value!);const rows=[...cache].reverse();const bounded:typeof rows=[];let chars=0;for(const row of rows){chars+=row[0].length+row[1].length;if(chars>350000)break;bounded.push(row);}storage?.setItem(STORE,JSON.stringify(bounded.reverse()));}catch{}},700);}
  const L=(k:string,j:string)=>locale==='ja'?j:k;
  function controls(){
-  for(const n of misses)if(!n.isConnected||!eligible(n)||!sourceLanguageFor(n.data,locale)||exactLatinIdentity(n.data))misses.delete(n);
+  if(!(running||waiting||attributeWorkPending))for(const n of misses)if(!n.isConnected||!eligible(n)||!sourceLanguageFor(n.data,locale)||exactLatinIdentity(n.data))misses.delete(n);
   failed=misses.size+hardErrors;const host=options.controls();if(!host)return;
   const state=!routeAllowed()?'private':originalMode?'original':preparing?'preparing':running||waiting||attributeWorkPending?'translating':needsDownload?'download':!factory?'unsupported':failed?'partial':'ready';
   if(host.dataset.state===state&&host.dataset.locale===locale)return;host.dataset.state=state;host.dataset.locale=locale;host.hidden=state==='private';if(host.hidden)return;
@@ -116,21 +141,22 @@ export function installContentLocalization(options:{locale:()=>ContentLanguage;r
   prepare.hidden=!needsDownload||originalMode;prepare.disabled=preparing;prepare.textContent=preparing?L('준비 중','準備中'):L('번역 언어팩 준비','翻訳言語を準備');
  }
  async function translatorFor(source:SourceLanguage){const mk=source+'|'+locale;if(!factory)return null;if(!models.has(mk)){const target=locale;models.set(mk,(async()=>{try{const a=await factory.availability({sourceLanguage:source,targetLanguage:target});if(a!=='available'){if(a==='downloadable'||a==='downloading'){needsDownload=true;downloadSources.add(source);}return null;}available=true;return await factory.create({sourceLanguage:source,targetLanguage:target});}catch{return null;}})());}return models.get(mk)!;}
- function decorate(node:Text,source:string,translated:string){const p=node.parentElement;if(!p)return;if(source!==translated){p.dataset.contentLocalized='true';p.setAttribute('title',L('번역/읽기 보조 · 원문: ','翻訳・読みの補助／原文: ')+source.trim());const reading=artists.find(a=>locale==='ko'&&!a.nameKo&&!!nameReading(a.readingKana||a.name,'ko')&&[a.name,a.nameOriginal].some(x=>x&&source.includes(x)));
+ function decorate(node:Text,source:string,translated:string){const p=node.parentElement;if(!p)return;if(source!==translated){p.dataset.contentLocalized='true';p.setAttribute('title',L('번역/읽기 보조 · 원문: ','翻訳・読みの補助／原文: ')+source.trim());const reading=locale==='ko'?nameIndex(artists).unread.find(a=>[a.name,a.nameOriginal].some(x=>x&&source.includes(x))):undefined;
  if(reading){p.dataset.contentNameMethod='phonetic';if(reading.readingSourceUrl)p.dataset.contentReadingSource=reading.readingSourceUrl;p.setAttribute('title',L('음역 · 원문: ','読みの補助・原文: ')+source.trim()+(reading.readingSourceUrl?' · '+reading.readingSourceUrl:''));if(source.trim()===reading.name&&p.tagName!=='OPTION'&&!p.querySelector('[data-content-reading-note]')){const note=document.createElement('small');note.dataset.contentReadingNote='true';note.className='content-name-reading-mark';note.textContent=L('음역','読み');p.append(note);}}
  else{delete p.dataset.contentNameMethod;delete p.dataset.contentReadingSource;p.querySelectorAll('[data-content-reading-note]').forEach(n=>n.remove());}}else if(p.dataset.contentLocalized){delete p.dataset.contentLocalized;p.removeAttribute('title');}}
  async function consume(node:Text){const rec=records.get(node);if(!rec)return;misses.delete(node);const version=revision,source=rec.source,target=locale;rec.busy=true;running++;controls();try{const cached=cache.get(key(source));const value=cached?{text:cached,method:'device'}:await translateContent(source,target,translatorFor,artists,[...works]);if(dead||version!==revision||!eligible(node)||!node.isConnected||node.data!==rec.shown)return;if(value.method!=='original'){rec.shown=value.text;rec.locale=locale;node.data=value.text;decorate(node,source,value.text);cache.set(key(source),value.text);save();}else rec.locale=locale;if(value.method==='original'&&sourceLanguageFor(source,target)&&!exactLatinIdentity(source))misses.add(node);}catch{if(version===revision)misses.add(node);}finally{rec.busy=false;running--;controls();pump();if(version!==revision)schedule();}}
- function exactLatinIdentity(text:string){return artists.some(a=>[a.name,a.nameOriginal].some(n=>n?.trim()===text.trim()&&/^[\x20-\x7e]+$/.test(n)));}
+ function exactLatinIdentity(text:string){return nameIndex(artists).latin.has(text.trim());}
  function pump(){if(dead||originalMode)return;while(running<2&&queue.length){const node=queue.shift()!;waiting=queue.length;if(node.isConnected&&eligible(node))void consume(node);}controls();}
  function scan(){queued=false;if(dead)return;const next=options.locale();if(next!==locale){locale=next;revision++;originalMode=false;misses.clear();hardErrors=0;failed=0;needsDownload=false;for(const node of activeNodes){const r=records.get(node);if(r&&node.isConnected){r.shown=r.source;node.data=r.source;r.busy=false;r.locale='';}}}
  if(!routeAllowed()){controls();return;}
  for(const a of options.identities?.()||[])if(a.name&&!/^(?:공식\s*팬클럽|公式ファンクラブ|OFFICIAL\s*FAN\s*CLUB)$/i.test(a.name)&&!artists.some(x=>[x.name,x.nameOriginal].includes(a.name)))localIdentities.set(a.name,a);
- works.clear();for(const el of Array.from(options.root.querySelectorAll<HTMLElement>(WORK_SELECTOR)))for(const w of workTitles(el.textContent||''))works.add(w);
+ works.clear();for(const el of Array.from(options.root.querySelectorAll<HTMLElement>(WORK_SELECTOR)))for(const w of workTitles(el.textContent||''))works.add(w);worksText=[...works].join('\u0002');
  const publicNames='.h-fc-name,.fct-name,.detail-fanclub .pdp-title,[data-public-name],a[href^="#/artist/name/"]';
  for(const el of Array.from(options.root.querySelectorAll<HTMLElement>(publicNames))){if(el.closest(WORK_SELECTOR))continue;let name='';const walk=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);let n:Node|null;while((n=walk.nextNode()))if(!(n as Text).parentElement?.closest('[data-content-reading-note]'))name+=(records.get(n as Text)?.source||(n as Text).data);name=name.trim();if(works.has(name))continue;if(name&&name.length<180&&!/^(?:공식\s*팬클럽|公式ファンクラブ|OFFICIAL\s*FAN\s*CLUB)$/i.test(name)&&!artists.some(a=>[a.name,a.nameOriginal].includes(name)))localIdentities.set(name,{id:'public:'+name,name});}
  for(const a of localIdentities.values())if(!artists.some(x=>x.name===a.name))artists.push(a);
  for(const n of activeNodes)if(!n.isConnected)activeNodes.delete(n);
- const walker=document.createTreeWalker(options.root,NodeFilter.SHOW_TEXT);let raw:Node|null;while((raw=walker.nextNode())){const n=raw as Text;if(!eligible(n))continue;let r=records.get(n);if(!r||n.data!==r.shown){r={source:n.data,shown:n.data,locale:'',busy:false,revision};records.set(n,r);activeNodes.add(n);}if(originalMode){if(n.data!==r.source){r.shown=r.source;n.data=r.source;}continue;}if(r.busy||r.locale===locale||queue.includes(n)||exactLatinIdentity(r.source))continue;const named=resolveNames(r.source,locale,artists,[...works]);if(!sourceLanguageFor(named,locale)&&shieldWorks(named,[...works],artists,x=>localizeTerms(x,locale))===r.source)continue;queue.push(n);}
+ const now=current(),workList=[...works],queued0=new Set(queue);
+ const walker=document.createTreeWalker(options.root,NodeFilter.SHOW_TEXT);let raw:Node|null;while((raw=walker.nextNode())){const n=raw as Text;if(!eligible(n))continue;let r=records.get(n);if(!r||n.data!==r.shown){r={source:n.data,shown:n.data,locale:'',busy:false,revision};records.set(n,r);activeNodes.add(n);}if(originalMode){if(n.data!==r.source){r.shown=r.source;n.data=r.source;}continue;}if(r.busy||r.locale===locale||r.clean===now||queued0.has(n))continue;if(exactLatinIdentity(r.source)){r.clean=now;continue;}const named=resolveNames(r.source,locale,artists,workList);if(!sourceLanguageFor(named,locale)&&shieldWorks(named,workList,artists,x=>localizeTerms(x,locale))===r.source){r.clean=now;continue;}queue.push(n);}
  waiting=queue.length;pump();controls();void hydrateNames();void translateAttributes();}
  function schedule(){if(queued||dead)return;queued=true;queueMicrotask(scan);}
  function onNavigation(){revision++;misses.clear();hardErrors=0;queue.length=0;waiting=0;schedule();}
@@ -139,8 +165,8 @@ export function installContentLocalization(options:{locale:()=>ContentLanguage;r
   try{for(const el of Array.from(options.root.querySelectorAll<HTMLElement>('img[alt],[aria-label]'))){
    if(dead||version!==revision||originalMode)return;if(el.closest(EXCLUDE)||el.closest('.talk-body')||el.matches(LABEL_SELECTOR))continue;
    let recordsFor=attributeRecords.get(el);if(!recordsFor){recordsFor=new Map();attributeRecords.set(el,recordsFor);}
-   for(const attr of ['alt','aria-label']){const raw=el.getAttribute(attr);if(!raw?.trim()||raw.length>1500)continue;let r=recordsFor.get(attr);if(!r||raw!==r.shown){r={source:raw,shown:raw,locale:''};recordsFor.set(attr,r);}if(r.locale===target||exactLatinIdentity(r.source))continue;
-    const named=resolveNames(r.source,target,artists,[...works]);if(!sourceLanguageFor(named,target)&&shieldWorks(named,[...works],artists,x=>localizeTerms(x,target))===r.source)continue;
+   for(const attr of ['alt','aria-label']){const raw=el.getAttribute(attr);if(!raw?.trim()||raw.length>1500)continue;let r=recordsFor.get(attr);if(!r||raw!==r.shown){r={source:raw,shown:raw,locale:''};recordsFor.set(attr,r);}const now=current();if(r.locale===target||r.clean===now)continue;if(exactLatinIdentity(r.source)){r.clean=now;continue;}
+    const named=resolveNames(r.source,target,artists,[...works]);if(!sourceLanguageFor(named,target)&&shieldWorks(named,[...works],artists,x=>localizeTerms(x,target))===r.source){r.clean=now;continue;}
     attributeWorkPending=true;controls();const cached=cache.get(key(r.source));const value=cached?{text:cached}:await translateContent(r.source,target,translatorFor,artists,[...works]);
     if(dead||version!==revision||!el.isConnected||el.getAttribute(attr)!==r.shown)return;r.shown=value.text;r.locale=target;el.setAttribute(attr,value.text);if(value.text!==r.source){cache.set(key(r.source),value.text);save();}
    }

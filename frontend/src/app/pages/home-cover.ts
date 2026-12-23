@@ -1,5 +1,5 @@
 import { getLocale, t } from '../i18n';
-import { esc, icon, img, safeImage, safeHref } from '../ui';
+import { esc, icon, img, safeImage, safeHref, photoSrc } from '../ui';
 import { concertRegistry, whenOf, placeOf, providerName, artistName } from '../cards';
 import type { Concert, ArtistLite, Release } from '../cards';
 
@@ -45,13 +45,13 @@ export function coverSlides(d:CoverData):CoverSlide[] {
     return [{planHref:a.planHref,key:'artist:'+a.id,name:artistName(a),artistId:a.id,image,photo:true as const,concert,secondary,release,portraitSource:source,portraitCheckedAt:p.checkedAt}];
   }).slice(0,8);
 }
-export function coverVisual(s: CoverSlide, phase:0|1=0): string {
+export function coverVisual(s: CoverSlide, phase:0|1=0,profile=photoSrc(s.image,1600)): string {
   const c=s.concert;
   const status=c?t('st.'+c.status):'';
   const media=phase?s.secondary:null;
   const title=media?.title||c?.title||'';
   const tour=media?.kind==='album'?title:title === s.name ? '' : title.startsWith(s.name+' ') ? title.slice(s.name.length).trim() : title;
-  return `<img class="cover-photo${phase?' is-poster':''}" src="${esc(media?.image||s.image)}" alt="${esc(s.name)} · ${esc(media?L(media.kind==='album'?'앨범 커버':'공연 이미지',media.kind==='album'?'アルバムカバー':'公演画像'):L('현재 공식 프로필 사진','現在の公式プロフィール写真'))}" decoding="async" fetchpriority="high" referrerpolicy="no-referrer">
+  return `<img class="cover-photo${phase?' is-poster':''}" src="${esc(media?.image||profile)}" alt="${esc(s.name)} · ${esc(media?L(media.kind==='album'?'앨범 커버':'공연 이미지',media.kind==='album'?'アルバムカバー':'公演画像'):L('현재 공식 프로필 사진','現在の公式プロフィール写真'))}" decoding="async" fetchpriority="high" referrerpolicy="no-referrer">
     <div class="cover-shade" aria-hidden="true"></div><div class="cover-copy">
       ${c?`<div class="cover-context"><span>${esc(c.country==='JP'?L('일본 현지','日本公演'):L('한국 공연','韓国公演'))}${status?' · '+esc(status):''}</span></div>`:''}
       <h2 class="cover-name" data-public-name>${esc(s.name)}</h2>${tour?`<p class="cover-tour" data-content-original-work translate="no">${esc(tour)}</p>`:''}
@@ -100,7 +100,11 @@ export function mountHomeCover(root:HTMLElement,d:CoverData,signal:AbortSignal):
   const live=()=>!signal.aborted&&host.isConnected;
   const focusHolds=()=>document.activeElement!==motion&&host.contains(document.activeElement);
   const nextStep=()=>phase===0?{index,phase:1 as const}:{index:(index+1)%slides.length,phase:0 as const};
-  const srcFor=(i:number,p:0|1)=>p?slides[i].secondary.image:slides[i].image;
+  /* 줄인 사진을 못 받은 가수는 공식 원본으로 한 번 되돌린다 */
+  const useOriginal=new Set<string>();
+  const profileSrc=(s:CoverSlide)=>useOriginal.has(s.image)?s.image:photoSrc(s.image,1600);
+  const retryOriginal=(s:CoverSlide,p:0|1)=>{if(p||profileSrc(s)===s.image)return false;useOriginal.add(s.image);return true;};
+  const srcFor=(i:number,p:0|1)=>p?slides[i].secondary.image:profileSrc(slides[i]);
   const preload=(src:string)=>{
     let img=loaders.get(src);if(img)return img;
     img=new Image();img.referrerPolicy='no-referrer';img.decoding='async';img.src=src;loaders.set(src,img);return img;
@@ -112,7 +116,7 @@ export function mountHomeCover(root:HTMLElement,d:CoverData,signal:AbortSignal):
       flip.setAttribute('aria-label',action+' · '+s.name);
       const label=flip.querySelector('.disc-caption');if(label)label.textContent=action;
       const hub=flip.querySelector('.disc-hub');
-      if(hub)hub.innerHTML=`<img src="${esc(phase?s.image:s.secondary.image)}" alt="" decoding="async" referrerpolicy="no-referrer">`;
+      if(hub)hub.innerHTML=`<img src="${esc(phase?photoSrc(s.image,480):s.secondary.image)}" alt="" decoding="async" referrerpolicy="no-referrer">`;
     }
     fx?.slide();
   };
@@ -126,22 +130,25 @@ export function mountHomeCover(root:HTMLElement,d:CoverData,signal:AbortSignal):
     ready=false;clearInterval(timer);timer=0;
     const image=visual.querySelector<HTMLImageElement>('.cover-photo');if(!image)return;
     const loaded=()=>{if(!live()||!visual.contains(image))return;ready=true;restart();};
+    const watch=()=>{
     image.addEventListener('load',loaded,{once:true,signal});
-    image.addEventListener('error',()=>{if(!live()||!visual.contains(image))return;ready=false;clearInterval(timer);image.hidden=true;visual.classList.add('has-image-error');const msg=visual.querySelector<HTMLElement>('.cover-image-error');if(msg)msg.hidden=false;},{once:true,signal});
+    image.addEventListener('error',()=>{if(!live()||!visual.contains(image))return;if(retryOriginal(slides[index],phase)){image.setAttribute('src',slides[index].image);watch();return;}ready=false;clearInterval(timer);image.hidden=true;visual.classList.add('has-image-error');const msg=visual.querySelector<HTMLElement>('.cover-image-error');if(msg)msg.hidden=false;},{once:true,signal});
     if(image.complete){if(image.naturalWidth)loaded();else image.dispatchEvent(new Event('error'));}
+    };
+    watch();
   };
   const commit=(next:number,nextPhase:0|1)=>{
     if(!live())return;pending=false;pendingAutomatic=false;index=((next%slides.length)+slides.length)%slides.length;phase=nextPhase;
     visual.classList.remove('has-image-error');visual.setAttribute('aria-busy','false');visual.setAttribute('data-cover-kind',phase?slides[index].secondary.kind:'profile');visual.setAttribute('aria-labelledby','coverTab'+index);
     fx?.beforeSlide();
-    visual.innerHTML=coverVisual(slides[index],phase);belt.innerHTML=coverBelt(slides[index],d.artistRanking);host.querySelector('.cover-count')!.textContent=`${index+1} / ${slides.length}`;
-    tabs.forEach((b,i)=>{b.setAttribute('aria-selected',String(i===index));b.tabIndex=i===index?0:-1;const thumb=b.querySelector<HTMLElement>('.cover-tab-avatar');if(thumb){if(i===index&&!thumb.firstElementChild)thumb.innerHTML=img(slides[i].image,'','cover-tab-photo',{ratio:'1/1',initial:slides[i].name});else if(i!==index&&thumb.firstElementChild)thumb.innerHTML=''}});const choice=host.querySelector<HTMLSelectElement>('[data-cover-select]');if(choice)choice.value=String(index);reflect();paintImage();
+    visual.innerHTML=coverVisual(slides[index],phase,profileSrc(slides[index]));belt.innerHTML=coverBelt(slides[index],d.artistRanking);host.querySelector('.cover-count')!.textContent=`${index+1} / ${slides.length}`;
+    tabs.forEach((b,i)=>{b.setAttribute('aria-selected',String(i===index));b.tabIndex=i===index?0:-1;const thumb=b.querySelector<HTMLElement>('.cover-tab-avatar');if(thumb){if(i===index&&!thumb.firstElementChild)thumb.innerHTML=img(slides[i].image,'','cover-tab-photo',{w:160,ratio:'1/1',initial:slides[i].name});else if(i!==index&&thumb.firstElementChild)thumb.innerHTML=''}});const choice=host.querySelector<HTMLSelectElement>('[data-cover-select]');if(choice)choice.value=String(index);reflect();paintImage();
   };
   const go=(next:number,nextPhase:0|1=0,automatic=false)=>{
     if(!live())return;const target=((next%slides.length)+slides.length)%slides.length,token=++request;
     clearInterval(timer);timer=0;pending=true;pendingAutomatic=automatic;const image=preload(srcFor(target,nextPhase));
     const apply=()=>{if(!live()||request!==token)return;if(automatic&&(paused||reduce.matches||!inView||document.hidden||hover||focusHolds())){pending=false;visual.setAttribute('aria-busy','false');restart();return;}commit(target,nextPhase);};
-    const fail=()=>{if(!live()||request!==token)return;pending=false;visual.setAttribute('aria-busy','false');const msg=visual.querySelector<HTMLElement>('.cover-image-error');if(msg){msg.textContent=L('다음 이미지를 불러오지 못했습니다. 다시 넘기거나 원문을 확인하세요.','次の画像を取得できませんでした。もう一度切り替えるか原文をご確認ください。');msg.hidden=false;}};
+    const fail=()=>{if(!live()||request!==token)return;if(retryOriginal(slides[target],nextPhase)){go(target,nextPhase,automatic);return;}pending=false;visual.setAttribute('aria-busy','false');const msg=visual.querySelector<HTMLElement>('.cover-image-error');if(msg){msg.textContent=L('다음 이미지를 불러오지 못했습니다. 다시 넘기거나 원문을 확인하세요.','次の画像を取得できませんでした。もう一度切り替えるか原文をご確認ください。');msg.hidden=false;}};
     if(image.complete){if(image.naturalWidth)apply();else fail();return;}
     // Keep the old image AND its matching labels until the next image is ready.
     visual.setAttribute('aria-busy','true');

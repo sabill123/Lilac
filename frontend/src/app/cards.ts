@@ -114,7 +114,7 @@ export function posterCard(c: Concert) {
   const dd = ddayOf(c.startDate);
   const place = placeOf(c);
   return `<article class="pcard">
-    <button class="pcard-art" data-open-concert="${esc(c.id)}" aria-label="${esc(c.title)}">${!c.poster ? dateBox(c) : img(c.poster, '', c.posterKind === 'artist' ? 'poster is-artist-photo' : 'poster', { ratio: '3/4', initial: c.performer || c.title, text: true })}${c.poster&&posterKindLabel(c)?'<span class="media-kind-note">'+esc(posterKindLabel(c))+'</span>':''}</button>
+    <button class="pcard-art" data-open-concert="${esc(c.id)}" aria-label="${esc(c.title)}">${!c.poster ? dateBox(c) : img(c.poster, '', c.posterKind === 'artist' ? 'poster is-artist-photo' : 'poster', { w: c.posterKind === 'artist' ? 960 : 0, ratio: '3/4', initial: c.performer || c.title, text: true })}${c.poster&&posterKindLabel(c)?'<span class="media-kind-note">'+esc(posterKindLabel(c))+'</span>':''}</button>
     <div class="pcard-body">
       <p class="pcard-date">${whenOf(c)}${dd ? ` <span class="dday">${dd}</span>` : ''}</p>
       <h3 class="pcard-title"><button data-open-concert="${esc(c.id)}">${titleOf(c)}</button></h3>
@@ -136,7 +136,7 @@ export function festCard(f: Concert & { country?: string; lineup?: { name: strin
   const names = (f.lineup || []).filter((x) => x.origin === want).slice(0, 3).map((x) => x.name);
   const hi = n ? `<p class="fest-hi"><b>${want === 'jp' ? 'J-POP' : 'K-POP'} ${n}${ja ? '組' : '팀'}</b> ${esc(names.join(', '))}${n > names.length ? ' …' : ''}</p>` : (f.lineup?.length ? `<p class="fest-hi muted">${ja ? '出演' : '라인업'} ${f.lineup.length}${ja ? '組' : '팀'}</p>` : '');
   return `<article class="pcard fcard">
-    <button class="pcard-art" data-open-concert="${esc(f.id)}" aria-label="${esc(f.title)}">${f.poster ? img(f.poster, '', f.posterKind === 'artist' ? 'poster is-artist-photo' : 'poster', { ratio: '3/4', initial: f.title, text: true }) : dateBox(f)}<span class="fest-cn">${esc(cn)}</span>${f.poster&&posterKindLabel(f)?'<span class="media-kind-note">'+esc(posterKindLabel(f))+'</span>':''}</button>
+    <button class="pcard-art" data-open-concert="${esc(f.id)}" aria-label="${esc(f.title)}">${f.poster ? img(f.poster, '', f.posterKind === 'artist' ? 'poster is-artist-photo' : 'poster', { w: f.posterKind === 'artist' ? 960 : 0, ratio: '3/4', initial: f.title, text: true }) : dateBox(f)}<span class="fest-cn">${esc(cn)}</span>${f.poster&&posterKindLabel(f)?'<span class="media-kind-note">'+esc(posterKindLabel(f))+'</span>':''}</button>
     <div class="pcard-body">
       <p class="pcard-date">${whenOf(f)}${dd ? ` <span class="dday">${dd}</span>` : ''}</p>
       <h3 class="pcard-title"><button data-open-concert="${esc(f.id)}">${esc(f.title)}</button></h3>
@@ -306,7 +306,7 @@ export function artistName(a: { name: string; nameOriginal?: string | null; name
 export function artistCard(a: ArtistLite) {
   const o = a.origin === 'jp' || a.origin === 'kr' ? t(`a.origin.${a.origin}`) : '';
   return `<a class="acard" href="#/artist/${encodeURIComponent(a.id)}">
-    ${img(a.photo || a.artwork, '', 'round', { ratio: '1/1', initial: a.name })}
+    ${img(a.photo || a.artwork, '', 'round', { ratio: '1/1', initial: a.name, w: 480 })}
     <span class="acard-name">${esc(artistName(a))}</span>
     <span class="acard-meta">${esc(getLocale() === 'ko' && a.nameKo && a.nameKo !== artistName(a) ? a.nameKo : [o, genreLabel(a.genre)].filter(Boolean).join(' · '))}</span>
   </a>`;

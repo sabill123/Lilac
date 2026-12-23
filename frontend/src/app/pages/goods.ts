@@ -3,7 +3,7 @@ import { safeExternal, bindSectionLink } from './_safety';
 import { api } from '../../api';
 import { state, buyerCurrency } from '../state';
 import { t, getLocale } from '../i18n';
-import { esc, icon, img, skeletonRows, errorState, emptyState, freshness, params, money, convert, fmtDay } from '../ui';
+import { esc, icon, img, skeletonRows, errorState, notFoundState, emptyState, freshness, params, money, convert, fmtDay } from '../ui';
 import { likeBtn, shareBtn, bindSocial, commentsHtml, bindComments, targetAdapter, releaseTarget } from '../social';
 import { ct } from '../cm-i18n';
 import { goodsCard, releaseCard, releaseFlowItem } from '../cards';
@@ -137,9 +137,11 @@ export async function renderRelease(root: HTMLElement, alive: () => boolean, id:
   let d: { release: Record<string, any>; comparison: { rows: Record<string, any>[]; priceFixed?: boolean; fx?: { jpyKrw: number } } };
   try {
     d = await api(`/api/store/releases/${encodeURIComponent(id)}?buyer=${state.edition==='jp'?'jp':'kr'}`);
-  } catch {
+  } catch (e) {
     if (!alive()) return;
-    root.innerHTML = emptyState(t('err.generic'));
+    if ((e as { status?: number }).status === 404) { root.innerHTML = notFoundState('release'); return; }
+    root.innerHTML = errorState(t('err.generic'));
+    root.querySelector('[data-retry]')?.addEventListener('click', () => renderRelease(root, alive, id));
     return;
   }
   if (!alive()) return;

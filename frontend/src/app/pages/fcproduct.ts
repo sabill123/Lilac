@@ -1,5 +1,5 @@
 import {guide,absent,caveat, mainIndex} from '../membership/guides';
-import {cover,matchGuide,region,receipt,guideBody,provenance,sourceLinks} from '../membership/desk';
+import {cover,matchGuide,sideNoRefund,region,receipt,guideBody,provenance,sourceLinks} from '../membership/desk';
 import {ticketNow} from '../ui';
 import {related} from '../pilot/common';
 import {renewal} from '../pilot/agenda';
@@ -14,7 +14,7 @@ import { howtoBox } from './howto';
 import { themeAttrs } from '../artist-theme';
 import { state } from '../state';
 import { t, getLocale } from '../i18n';
-import { esc, icon, money, errorState, skeletonRows } from '../ui';
+import { esc, icon, money, errorState, notFoundState, skeletonRows } from '../ui';
 import { withUtm, approx, fcWindowRow } from '../fanclub';
 import type { Fanclub, FcFacts } from '../fanclub';
 import { platformOf, guideSteps, payKo, srcLinks, clubName, displayName, PLATFORM_NAME, CHECKED } from '../fcguide';
@@ -93,14 +93,17 @@ interface Opt { key: string; label: string; sub?: string; amt: Amt | null; per: 
 export async function renderFanclubProduct(root: HTMLElement, alive: () => boolean, artistId: string) {
   const L = getLocale() === 'ja' ? JA : KO;
   root.innerHTML = `<div class="page fcpd detail-fanclub"><div class="pdp">${'<div class="sk sk-block"></div>'.repeat(2)}</div></div>`;
+  let missing = false;
   const [live, fx] = await Promise.all([
-    api(`/api/live/artist?id=${encodeURIComponent(artistId)}&edition=${state.edition}`).catch(() => null) as Promise<Profile | null>,
+    api(`/api/live/artist?id=${encodeURIComponent(artistId)}&edition=${state.edition}`).catch((e) => { missing = e?.status === 404; return null; }) as Promise<Profile | null>,
     api('/api/live/fx').catch(() => null),
   ]);
   if (!alive()) return;
+  if ((live as { error?: string } | null)?.error === 'not found') missing = true;
   const saved=guide(artistId);
   const unavailable=!!saved&&(!live?.name||!live.fanclub||live.fanclub.found===false||!(live.fanclub.entry||live.fanclub.home));
   const p:Profile|null=unavailable&&saved?{id:artistId,name:live?.name||saved.name,names:live?.names||[saved.name],photo:live?.photo||null,artwork:live?.artwork||null,origin:live?.origin||saved.origin||(saved.ovs?'jp':'kr'),fanclub:{name:saved.club,entry:saved.entry,home:saved.entry,platform:null,facts:null,windows:[],tours:[],cache:{state:'stale'}}}:live;
+  if (!p?.name && missing) { root.innerHTML = notFoundState('fanclub'); return; }
   if (!p?.name) {
     root.innerHTML = related(artistId)+errorState(t('err.generic'));
     root.querySelector('[data-retry]')?.addEventListener('click', () => renderFanclubProduct(root, alive, artistId));
@@ -288,7 +291,7 @@ export async function renderFanclubProduct(root: HTMLElement, alive: () => boole
       root.querySelector('#meReceipt')!.innerHTML=receipt(g,current,side);
       root.querySelector('#meSteps')!.innerHTML=guideBody(g,side,current)+provenance(g);
       root.querySelector('#meAll')!.innerHTML=plans.map(x=>`<article><h3>${esc(x.title[+ja])} · ${esc(x.price)}</h3>${receipt(g,x,side)}</article>`).join('');
-      root.querySelector('#meRegion')!.textContent=side==='ovs'?(ja?'登録画面で居住国を選択できる場合のみ。居住区分を間違えると退会が必要で返金されません。':'등록 화면에서 거주국을 선택할 수 있어야 합니다. 거주 구분을 잘못 선택하면 탈퇴해야 하며 환불되지 않습니다.'):(ja?'日本向けの案内です。本人名義で登録し、チケットの条件は各公演で確認してください。':'일본 거주 기준 안내입니다. 본인 명의로 등록하고 선행 조건은 공연별로 확인하세요.');
+      root.querySelector('#meRegion')!.textContent=side==='ovs'?(ja?'登録画面で居住国を選択できる場合のみ。':'등록 화면에서 거주국을 선택할 수 있어야 합니다. ')+(sideNoRefund(artistId)?(ja?'居住区分を間違えて入会すると退会しないと変更できず、返金もされません。':'거주 구분을 잘못 골라 가입하면 탈퇴해야 바꿀 수 있고 환불되지 않습니다.'):(ja?'居住区分は決済前に必ずご確認ください。':'거주 구분은 결제 전에 꼭 다시 확인하세요.')):g&&!g.ovs&&g.overseas==='yes'?(ja?'確認した公式案内に、居住地別の会費は記載されていませんでした。海外からの入会条件は下の公式記載と、各公演の先行条件をご確認ください。':'확인한 공식 안내에는 거주지별 회비가 따로 적혀 있지 않았습니다. 해외 가입 조건은 아래 공식 안내를, 선행 조건은 공연별 공지를 확인하세요.'):(ja?'日本向けの案内です。本人名義で登録し、チケットの条件は各公演で確認してください。':'일본 거주 기준 안내입니다. 본인 명의로 등록하고 선행 조건은 공연별로 확인하세요.');
     }
     root.querySelector('#pdpPer')!.textContent = o?.amt && !o.free ? (o.per === 'y' ? L.perYear : L.perMonth) : '';
     const krw = o?.amt && o.amt.cur === 'JPY' && !o.free ? approx(o.amt.v, fx) : '';

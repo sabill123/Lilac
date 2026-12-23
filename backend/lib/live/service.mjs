@@ -9,6 +9,7 @@ import { fanclubAssistanceSource, offerHasSource } from './assistance-source.mjs
 import { fetchAwardNews, mergeAwardFeed, presentAwardFeed, AWARD_SERIES } from './awards.mjs';
 import { concertsInCountry, eventGeography } from './geography.mjs';
 import { fetchArtwork, validateArtworkUrl } from './image-proxy.mjs';
+import { createThumbs, thumbWidth } from './photo-thumb.mjs';
 import { attachStream } from './stream.mjs';
 import { exposeMembership, matchesMembershipOwner } from './membership-policy.mjs';
 /* 실시간 팬덤 정보 API — 에디션(한국·J-POP / 일본·K-POP / 전체)별로 공연·티켓·뉴스·굿즈·아티스트를 묶는다.
@@ -2070,6 +2071,7 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
     /* WebGL 텍스처용 이미지 중계 — CORS 헤더가 없는 예매처 이미지만. 허용한 호스트만, 메모리에 잠깐 보관 */
     const imgCache = new Map();
     const imgInflight = new Map();
+    const thumbs = createThumbs({ fetcher: artworkFetcher });
     let imgCacheBytes = 0;
     app.get('/api/live/img', async (req, res) => {
       let u;
@@ -2079,6 +2081,17 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
       const trustedImage = href => isKnownPoster(href) || officialImages.has(href);
       try { u = validateArtworkUrl(String(req.query.u || ''), { trusted: trustedImage }); } catch (e) { return res.status(e.status || 400).end(); }
       const key = u.href;
+      /* w= 는 저장된 공식 프로필 사진만. 줄인 사진은 Vercel 엣지가 7일 보관해 무료 서버가 같은 일을 되풀이하지 않는다 */
+      if (req.query.w !== undefined) {
+        const w = thumbWidth(req.query.w);
+        if (!w) return res.status(400).end();
+        if (!officialImages.has(key)) return res.status(403).end();
+        try {
+          const t = await thumbs.get(key, w, trustedImage);
+          res.set({ 'content-type': t.type, 'x-content-type-options': 'nosniff', 'cache-control': 'public, max-age=86400', 'cdn-cache-control': 'max-age=604800, stale-while-revalidate=86400', 'access-control-allow-origin': '*' });
+          return res.send(t.buf);
+        } catch (e) { res.set({ 'cache-control': 'no-store' }); return res.status(e.status || 502).end(); }
+      }
       let hit = imgCache.get(key);
       if (!hit) {
         if (!imgInflight.has(key)) {

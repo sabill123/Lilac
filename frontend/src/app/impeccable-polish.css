@@ -59,7 +59,10 @@ body { text-rendering: optimizeLegibility; }
 .method,.method.small,.src-note,.tl-note { color: var(--ink-3); font-size: 13px; line-height: 1.8; }
 .fresh { font-size: 12px; color: var(--ink-3); white-space: normal; line-height: 1.7; }
 .empty { border-radius: 0; padding: 40px 20px; background: var(--bg-2); border-block: 1px solid var(--line); color: var(--ink-2); }
-.empty.is-error { background: var(--danger-t); color: var(--danger); }
+.empty.is-error { background: var(--danger-t); color: #a3231a; }
+.empty.is-missing { background: none; border: 0; padding: clamp(48px, 10vh, 120px) 16px; }
+.empty.is-missing h1 { margin: 0; font-size: clamp(24px, 3vw, 32px); line-height: 1.35; letter-spacing: -.03em; color: var(--ink); }
+.empty-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; }
 /* Concert discovery: content and date carry the hierarchy, not boxed tabs. */
 .tl { --tl-ink: var(--ink); --tl-ink-2: var(--ink-2); --tl-ink-3: var(--ink-3); --tl-primary: var(--brand); }
 .tl .tl-page-title { font-family: var(--font-display); font-size: var(--ui-heading); line-height: 1.25; letter-spacing: -.03em; font-weight: 700; }

@@ -443,6 +443,8 @@ a.pg-b:hover { background: var(--rn-bg-3); color: var(--rn-ink); }
 #page .assistance .assist-section-head {display:flex;gap:8px}
 #page .assistance .assist-section-head label {display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px 12px}
 #page .assistance .assist-sensitive {font-size:13px;line-height:1.65}
+#page .assistance .assist-parallel > div {display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+#page .assistance .assist-parallel > div > :is(output,textarea,p,pre,div) {flex-basis:100%}
 #page .assistance .assist-secondary {font-size:13px;line-height:1.6}
 #page .assistance :is(select,input,textarea) {border-color:var(--act-field,#8a8295)}
 @media (max-width:720px) {

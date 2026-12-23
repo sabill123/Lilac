@@ -73,7 +73,7 @@ export async function renderMy(root: HTMLElement, alive: () => boolean) {
     ${accountHtml()}</div>`;
   void drawAgenda(root);
   bindAccount(root);
-  root.querySelector('#myOut')!.addEventListener('click', async () => { try { await logout(); location.hash = '#/'; } catch { toast(t('err.generic')); } });
+  root.querySelector('#myOut')!.addEventListener('click', async () => { try { await logout(); location.hash = '#/'; } catch { toast(document.documentElement.lang === 'ja' ? 'ログアウトできませんでした。もう一度お試しください。' : '로그아웃하지 못했습니다. 다시 시도해 주세요.'); } });
   api('/api/social/mine').then((r: { items: { key: string; kind: 'concert' | 'release' | 'track' | 'fanclub'; ref: string; snap: { title: string; artist?: string; performer?: string; poster?: string; artwork?: string; image?: string; id?: string } }[] }) => {
     if (!alive()) return;
     const box = root.querySelector('#myLikes .like-list');

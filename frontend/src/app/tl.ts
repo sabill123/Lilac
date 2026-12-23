@@ -1,7 +1,7 @@
 /* 공연 페이지 부품 — 티켓링크 PC 웹 구성요소를 옮긴 것(tl.css와 짝).
  * 상품 카드(product_grid_unit) · 히어로 배너(페이드 + 썸네일) · 탭 · 스켈레톤 · 위로 가기.
  * 카드는 공연 상세 페이지(#/concert/<id>)로 가는 진짜 링크다. */
-import { esc, safeImage, icon, fmtRange, fmtDateTime, ddayOf, saleLabel, clockPendingLabel } from './ui';
+import { esc, safeImage, photoSrc, photoFallback, PHOTO_ERROR, icon, fmtRange, fmtDateTime, ddayOf, saleLabel, clockPendingLabel } from './ui';
 import { t, getLocale } from './i18n';
 import { concertRegistry, providerName, cityName, placeOf, whenOf, ticketTiming, ticketStatusNote, ticketBoundaryAttrs, posterKindLabel } from './cards';
 import type { Concert } from './cards';
@@ -29,10 +29,10 @@ document.addEventListener('click', (e) => {
 }, true);
 
 /* ---------- 이미지 ---------- */
-export function tlImg(src: string | null | undefined, alt = '') {
-  const u = safeImage(src);
+export function tlImg(src: string | null | undefined, alt = '', w = 0) {
+  const u = w ? photoSrc(src, w) : safeImage(src);
   if (!u) return '';
-  return `<img src="${esc(u)}" alt="${esc(alt)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">`;
+  return `<img src="${esc(u)}"${photoFallback(src, u)} alt="${esc(alt)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="${PHOTO_ERROR}">`;
 }
 /* 포스터가 없을 때: 날짜·도시 칸(기존 카드와 같은 달력 모양) */
 function dateFace(c: Concert) {
@@ -45,7 +45,7 @@ function dateFace(c: Concert) {
 }
 /* 날짜 칸을 아래에 깔고 포스터를 위에 — 포스터가 깨지면(onerror로 지워지면) 날짜 칸이 보인다 */
 export function posterFace(c: Concert) {
-  return dateFace(c) + (safeImage(c.poster) ? tlImg(c.poster, '')+(posterKindLabel(c)?'<span class="media-kind-note">'+esc(posterKindLabel(c))+'</span>':'') : '');
+  return dateFace(c) + (safeImage(c.poster) ? tlImg(c.poster, '', c.posterKind === 'artist' ? 960 : 0)+(posterKindLabel(c)?'<span class="media-kind-note">'+esc(posterKindLabel(c))+'</span>':'') : '');
 }
 
 /* ---------- 카드 위 배지(product_flag) — 사실만: 예매 상태·팬클럽·예매처 수·교차 출연 ---------- */
@@ -240,8 +240,10 @@ export function posterTone(src: string, tries = 2): Promise<{ bg: string; light:
         resolve({ bg: `rgb(${Math.round(r * k)} ${Math.round(g * k)} ${Math.round(b * k)})`, light: false });
       } catch { resolve(null); }
     };
-    im.onerror = () => resolve(null);
-    im.src = `/api/live/img?u=${encodeURIComponent(src)}`;
+    /* 공식 사진은 줄인 판으로 색만 읽고, 줄인 판이 없는 포스터는 중계한 원본으로 읽는다 */
+    const proxied = `/api/live/img?u=${encodeURIComponent(src)}`, small = photoSrc(src, 160);
+    im.onerror = () => { if (im.src.endsWith(proxied)) resolve(null); else im.src = proxied; };
+    im.src = small.startsWith('/api/live/img') ? small : proxied;
   }).then(async (tone) => {
     /* 실패(프록시 혼잡 503 등)는 기억하지 않는다 — 잠시 뒤 한 번 더 */
     if (tone) return tone;

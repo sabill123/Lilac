@@ -182,6 +182,7 @@
   :is(.detail-concert,.detail-fanclub,.detail-release) :is(h1,.pdp-price b) { font-size: 30px; line-height: 36px; }
   .detail-concert .tl-pd,.detail-fanclub .pdp { gap: 24px; }
   .detail-concert .tl-pd-imgbox { max-width: 240px; margin-inline: auto; }
+  .detail-concert .tl-pd-imgbox.is-wide { max-width: 100%; }
   .detail-fanclub .pdp-media { max-width: 240px; }
   .detail-decision { padding: 16px; }
   .detail-decision dl { grid-template-columns: minmax(0,1fr); gap: 12px; }

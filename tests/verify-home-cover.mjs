@@ -180,7 +180,9 @@ const concert = (id, o = {}) => ({ id, provider: 'nol', providerLabel: 'NOL', ti
 const data = (o = {}) => ({ visiting: [], abroad: [], artists: [], releases: [], ...o });
 /** n artists a0..a(n-1), each with a verified portrait and own album r0..; release dates descend so order is a0, a1, ... */
 const pairs = (n = 8) => data({ artists: Array.from({ length: n }, (_, i) => artist('a' + i)), releases: Array.from({ length: n }, (_, i) => release('r' + i, 'a' + i, { releaseDate: `2026-09-${String(28 - i).padStart(2, '0')}` })) });
-const P = i => IMG('profile-a' + i), A = i => IMG('album-r' + i);
+/* 화면에 거는 프로필은 '그 공식 원본'을 줄인 주소 */
+const THUMB = (src, w = 1600) => `/api/live/img?w=${w}&u=${encodeURIComponent(src)}`;
+const O = i => IMG('profile-a' + i), P = i => THUMB(O(i)), A = i => IMG('album-r' + i);
 
 function mountFixture(d, { connected = true } = {}) {
   const root = new El('main'); root.connectedRoot = connected; root.innerHTML = cover.homeCoverHtml(d);
@@ -322,7 +324,7 @@ await check('labels: profile frame vs album/concert frame are honest in ko and j
   const [gig] = cover.coverSlides(data({ abroad: [concert('c1', { artistId: 'a1', country: 'JP', posterKind: 'event' })], artists: [artist('a1')] }));
   const NO_FRAME_LABEL = /2\s*초|2\s*秒|공식 프로필 ·|앨범 커버 ·|공연 이미지 ·|公式プロフィール ·|アルバムカバー ·|公演画像 ·/;
   const v = (s, p) => { const el = new El(); el.innerHTML = cover.coverVisual(s, p); assert.doesNotMatch(el.textContent, NO_FRAME_LABEL, `visible frame label in phase ${p}: ${el.textContent}`); return { img: el.querySelector('img'), ctx: el.querySelector('.cover-context')?.textContent ?? '', tour: el.querySelector('.cover-tour')?.textContent ?? null }; };
-  let r = v(album, 0); assert.equal(r.img.getAttribute('src'), IMG('profile-a1')); assert.match(r.img.getAttribute('alt'), /Artist a1 · 현재 공식 프로필 사진/); assert.ok(!r.img.classList.contains('is-poster')); assert.equal(r.ctx, '', 'Release-only profile frame has no context line'); assert.equal(r.img.getAttribute('referrerpolicy'), 'no-referrer');
+  let r = v(album, 0); assert.equal(r.img.getAttribute('src'), P(1)); assert.match(r.img.getAttribute('alt'), /Artist a1 · 현재 공식 프로필 사진/); assert.ok(!r.img.classList.contains('is-poster')); assert.equal(r.ctx, '', 'Release-only profile frame has no context line'); assert.equal(r.img.getAttribute('referrerpolicy'), 'no-referrer');
   r = v(album, 1); assert.equal(r.img.getAttribute('src'), IMG('album-r1')); assert.match(r.img.getAttribute('alt'), /앨범 커버/); assert.doesNotMatch(r.img.getAttribute('alt'), /프로필/); assert.ok(r.img.classList.contains('is-poster')); assert.equal(r.ctx, ''); assert.equal(r.tour, 'Album r1');
   r = v(gig, 1); assert.match(r.img.getAttribute('alt'), /공연 이미지/); assert.equal(r.ctx, '일본 현지 · 예매 중', 'Concert context is factual (country/status), not a frame label');
   setLocale('ja');
@@ -352,7 +354,7 @@ await check('escaping: portrait/album/concert URLs, names and titles cannot brea
   const html = cover.homeCoverHtml(d); assert.doesNotMatch(html, /<script|<img src=x|<b>t|<i>Shop/i);
   const root = new El(); root.innerHTML = html; // parser throws on broken structure
   const [s] = cover.coverSlides(d); const v0 = new El(); v0.innerHTML = cover.coverVisual(s, 0); const v1 = new El(); v1.innerHTML = cover.coverVisual(s, 1); const b = new El(); b.innerHTML = cover.coverBelt(s);
-  assert.equal(v0.querySelector('img').getAttribute('src'), new URL('https://images.example/p.jpg?x="1"&y=<2>').href); assert.equal(v1.querySelector('img').getAttribute('src'), new URL('https://images.example/a.jpg?"&<').href);
+  assert.equal(v0.querySelector('img').getAttribute('src'), THUMB(new URL('https://images.example/p.jpg?x="1"&y=<2>').href)); assert.equal(v1.querySelector('img').getAttribute('src'), new URL('https://images.example/a.jpg?"&<').href);
   assert.equal(v0.querySelector('.cover-name').textContent, '<img src=x onerror=alert(1)>'); assert.equal(v1.querySelector('.cover-tour').textContent, '<script>album</script> & "co"');
   for (const a of b.querySelectorAll('a[target="_blank"]')) assert.doesNotMatch(a.getAttribute('href'), /["<>\s]/, a.getAttribute('href'));
   assert.equal(b.querySelector('[data-open-concert]').getAttribute('data-open-concert'), 'id"><script>x</script>');
@@ -418,20 +420,27 @@ await check('readiness: a late older preload never overwrites a newer click, aut
 });
 await check('readiness: target image error keeps old image visible with an honest message; failed cache retried immediately', () => {
   const m = loadedFixture(); m.tabs()[3].click(); settle(P(3), 'error');
+  assert.equal(m.busy(), 'true', '줄인 판이 실패하면 원본을 한 번 더 받는다'); assert.equal(m.error().hidden, true); settle(O(3), 'error');
   assert.equal(m.src(), P(0)); assert.equal(m.busy(), 'false'); assert.equal(m.error().hidden, false); assert.match(m.error().textContent, /다음 이미지를 불러오지 못했습니다/); assert.equal(m.visual.querySelector('.cover-photo').hidden, false, 'Old image stays visible');
   m.tabs()[3].click(); assert.equal(m.busy(), 'false', 'Re-navigating to an already-failed image does not hang busy'); assert.equal(m.error().hidden, false);
   const n = loadedFixture(); settle(A(0), 'error'); advance(cover.COVER_FRAME_MS); assert.notEqual(n.busy(), 'true', 'Autoplay to a preload that already failed is not a silent hang'); assert.equal(n.error().hidden, false); assert.equal(n.src(), P(0));
-  setLocale('ja'); const j = loadedFixture(); j.tabs()[2].click(); settle(P(2), 'error'); assert.match(j.error().textContent, /次の画像を取得できませんでした/);
+  setLocale('ja'); const j = loadedFixture(); j.tabs()[2].click(); settle(P(2), 'error'); settle(O(2), 'error'); assert.match(j.error().textContent, /次の画像を取得できませんでした/);
 });
 await check('readiness: visible image error hides it, shows message and never arms autoplay', () => {
   const m = mountFixture(pairs()); settle(P(0), 'error');
+  assert.equal(m.src(), O(0), '보이는 사진도 원본으로 한 번 되돌린다'); assert.equal(m.visual.querySelector('.cover-photo').hidden, false); settle(O(0), 'error');
   assert.equal(m.visual.querySelector('.cover-photo').hidden, true); assert.ok(m.visual.classList.contains('has-image-error')); assert.equal(m.error().hidden, false); assert.match(m.error().textContent, /이미지를 불러오지 못했습니다/); assert.equal(m.armed(), 0);
   settle(P(1)); m.tabs()[1].click(); assert.ok(!m.visual.classList.contains('has-image-error')); assert.equal(m.error().hidden, true); assert.equal(m.armed(), 1);
-  m.ctrl.abort(); settle(P(2), 'error'); // cached-broken: complete && naturalWidth 0 before the next mount renders it
+  m.ctrl.abort(); settle(P(2), 'error'); settle(O(2), 'error'); // cached-broken: complete && naturalWidth 0 before the next mount renders it
   const n = mountFixture(data({ artists: [artist('a2')], releases: [release('r2', 'a2')] })); assert.equal(n.visual.querySelector('.cover-photo').hidden, true, 'Already-broken cached image detected at mount'); assert.equal(n.armed(), 0);
 });
 
 /* ================= actual mount: navigation ================= */
+await check('fallback: 줄인 사진이 실패한 가수만 원본으로 보이고 자동 넘김이 이어진다', () => {
+  const m = mountFixture(pairs()); settle(P(0), 'error'); settle(O(0)); assert.equal(m.src(), O(0)); assert.equal(m.armed(), 1); assert.equal(m.error().hidden, true); assert.ok(!m.visual.classList.contains('has-image-error'));
+  m.tabs()[3].click(); settle(P(3), 'error'); settle(O(3)); assert.equal(m.src(), O(3)); assert.equal(m.selected(), 3); assert.equal(m.busy(), 'false');
+  settle(P(4)); m.tabs()[4].click(); assert.equal(m.src(), P(4), '다른 가수는 계속 줄인 사진'); m.tabs()[0].click(); assert.equal(m.src(), O(0), '이미 실패한 줄인 주소를 다시 부르지 않는다');
+});
 await check('navigation: tabs, prev/next wrap and swipe always land on phase 0 (profile) of that artist', () => {
   for (let i = 0; i < 8; i++) { settle(P(i)); settle(A(i)); }
   const m = loadedFixture(); advance(cover.COVER_FRAME_MS); assert.equal(m.kind(), 'album');
@@ -454,10 +463,10 @@ await check('navigation: keyboard Arrow/Home/End -> profile of target and focus;
   advance(1500); m.q('[data-cover-go="1"]').click(); advance(cover.COVER_FRAME_MS-1); assert.equal(m.src(), P(1), 'Manual navigation restarts the 6s phase'); advance(1); assert.equal(m.src(), A(1));
 });
 await check('single artist still alternates its two images; motion control enabled', () => {
-  const m = mountFixture(data({ artists: [artist('solo')], releases: [release('rs', 'solo')] })); settle(IMG('profile-solo')); settle(IMG('album-rs'));
+  const m = mountFixture(data({ artists: [artist('solo')], releases: [release('rs', 'solo')] })); settle(THUMB(IMG('profile-solo'))); settle(IMG('album-rs'));
   assert.equal(m.motion.disabled, false); assert.equal(m.armed(), 1);
-  advance(cover.COVER_FRAME_MS); assert.equal(m.src(), IMG('album-rs')); advance(cover.COVER_FRAME_MS); assert.equal(m.src(), IMG('profile-solo')); advance(cover.COVER_FRAME_MS); assert.equal(m.src(), IMG('album-rs')); assert.equal(m.count(), '1 / 1');
-  m.q('[data-cover-go="1"]').click(); assert.equal(m.src(), IMG('profile-solo'), 'Next on a single artist returns to its profile');
+  advance(cover.COVER_FRAME_MS); assert.equal(m.src(), IMG('album-rs')); advance(cover.COVER_FRAME_MS); assert.equal(m.src(), THUMB(IMG('profile-solo'))); advance(cover.COVER_FRAME_MS); assert.equal(m.src(), IMG('album-rs')); assert.equal(m.count(), '1 / 1');
+  m.q('[data-cover-go="1"]').click(); assert.equal(m.src(), THUMB(IMG('profile-solo')), 'Next on a single artist returns to its profile');
 });
 
 /* ================= actual mount: holds ================= */
@@ -504,7 +513,7 @@ await check('holds: prefers-reduced-motion disables autoplay/parallax/control an
   settle(P(2)); m.tabs()[2].click(); assert.equal(m.src(), P(2), 'Manual navigation still works'); assert.equal(m.armed(), 0);
   m.mq.matches = false; m.mq.dispatchEvent(new Event('change')); assert.equal(m.armed(), 1); assert.equal(m.motion.disabled, false);
   advance(cover.COVER_FRAME_MS); assert.equal(m.busy(), 'true'); m.mq.matches = true; m.mq.dispatchEvent(new Event('change')); assert.equal(m.armed(), 0); settle(A(2)); assert.equal(m.src(), P(2), 'Pending automatic step cancelled by reduced motion');
-  reduceMotion = true; const single = mountFixture(data({ artists: [artist('solo')], releases: [release('rs', 'solo')] })); settle(IMG('profile-solo')); assert.equal(single.motion.disabled, true); assert.equal(single.armed(), 0);
+  reduceMotion = true; const single = mountFixture(data({ artists: [artist('solo')], releases: [release('rs', 'solo')] })); settle(THUMB(IMG('profile-solo'))); assert.equal(single.motion.disabled, true); assert.equal(single.armed(), 0);
 });
 await check('restart suppressed while pending: pause/resume during a pending step does not arm a competing timer', () => {
   const m = loadedFixture(); m.tabs()[3].click(); assert.equal(m.busy(), 'true');

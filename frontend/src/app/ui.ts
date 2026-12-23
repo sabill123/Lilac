@@ -18,6 +18,23 @@ export function safeImage(value: unknown): string {
   return u.startsWith('#') ? '' : u;
 }
 
+/* 화면에 그릴 크기에 맞는 사진 주소. 원본이 최대 12,000px·26MB라 그대로 걸면 휴대폰 데이터를 수십 MB 쓴다.
+   Deezer·Apple 은 주소에 크기가 있고, 공식 사이트 사진은 우리 API가 줄인다. 실패하면 호출한 쪽이 원본으로 돌아간다. */
+const PHOTO_W = [160, 480, 960, 1600];
+const NO_THUMB = /(^|\.)(pia\.jp|eplus\.jp|eplus\.co\.jp|interpark\.com|melon\.co\.kr|aladin\.co\.kr|hmv\.co\.jp|ktown4u\.com|wikimedia\.org|yanolja\.com|nol-universe\.com|yes24\.com|toast\.com|l-tike\.com)$/i;
+export function photoSrc(value: unknown, width: number): string {
+  const src = safeImage(value);
+  if (!/^https:/.test(src)) return src;
+  const w = PHOTO_W.find((x) => x >= width) || 1600;
+  const host = new URL(src).hostname;
+  if (/(^|\.)dzcdn\.net$/.test(host)) return src.replace(/\/\d+x\d+-/, `/${Math.min(w <= 160 ? 250 : w <= 480 ? 500 : 1000, 1000)}x${Math.min(w <= 160 ? 250 : w <= 480 ? 500 : 1000, 1000)}-`);
+  if (/(^|\.)mzstatic\.com$/.test(host) || NO_THUMB.test(host)) return src;
+  return `/api/live/img?w=${w}&u=${encodeURIComponent(src)}`;
+}
+/** 줄인 사진이 안 오면 원본으로 한 번만 되돌린다 */
+export const photoFallback = (value: unknown, thumb: string) => { const o = safeImage(value); return o && o !== thumb ? ` data-original="${esc(o)}"` : ''; };
+export const PHOTO_ERROR = "if(this.dataset.original){this.src=this.dataset.original;this.removeAttribute('data-original')}else this.remove()";
+
 const WD = { ko: ['일', '월', '화', '수', '목', '금', '토'], ja: ['日', '月', '火', '水', '木', '金', '土'] };
 
 /* 'YYYY-MM-DD' 는 현지(KST/JST 동일) 날짜로 해석 */
@@ -161,7 +178,7 @@ export function approxMoney(v: number | null | undefined, from: string, to: stri
    alternates: 같은 대상의 "이미 있는" 다른 주소(예: 큰 사진 실패 → 같은 출처의 중간 크기)만. 주소를 만들어 내지 않는다. 최대 2개 */
 const MEDIA_LOAD = "this.parentElement&&this.parentElement.setAttribute('data-media-state','loaded')";
 const MEDIA_ERROR = "var p=this.parentElement,a=(this.getAttribute('data-alt')||'').split(' ').filter(Boolean);if(a.length){this.setAttribute('data-alt',a.slice(1).join(' '));p&&p.setAttribute('data-media-state','loading');this.src=a[0]}else{if(p){p.classList.add('is-empty');p.setAttribute('data-media-state','error')}this.remove()}";
-export function img(src: string | null | undefined, alt: string, cls = '', { ratio = '', initial = '', text = false, cover = null as null | { title: string; sub?: string }, alternates = [] as (string | null | undefined)[] } = {}) {
+export function img(src: string | null | undefined, alt: string, cls = '', { ratio = '', initial = '', text = false, cover = null as null | { title: string; sub?: string }, alternates = [] as (string | null | undefined)[], w = 0 } = {}) {
   const label = (initial || alt || '·').trim();
   /* 재킷이 없을 때 회색 상자에 글자 하나 대신, 제목·아티스트로 만든 표지(레코드 가게 임시 슬리브처럼) */
   const fallback = cover
@@ -171,6 +188,7 @@ export function img(src: string | null | undefined, alt: string, cls = '', { rat
     : `<span class="ph" aria-hidden="true">${esc(label.slice(0, 1).toUpperCase())}</span>`;
   const alts = [...new Set((Array.isArray(alternates) ? alternates : []).map(safeImage).filter(Boolean))];
   src = safeImage(src) || alts.shift() || '';
+  if (w && src) { const small = photoSrc(src, w); if (small !== src) { alts.unshift(src); src = small; } }
   if (!src) return `<span class="media ${cls} is-empty" data-media-state="missing" ${ratio ? `style="aspect-ratio:${ratio}"` : ''}>${fallback}</span>`;
   const rest = alts.filter((u) => u !== src && !/\s/.test(u)).slice(0, 2);
   return `<span class="media ${cls}" data-media-state="loading" ${ratio ? `style="aspect-ratio:${ratio}"` : ''}><img src="${esc(src)}" alt="${esc(alt)}"${rest.length ? ` data-alt="${esc(rest.join(' '))}"` : ''} loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="${MEDIA_LOAD}" onerror="${MEDIA_ERROR}">${fallback}</span>`;
@@ -188,6 +206,14 @@ export function emptyState(msg: string, action = '') {
 }
 export function errorState(msg: string) {
   return `<div class="empty is-error"><p>${esc(msg)}</p><button class="btn btn-line" data-retry>${t('retry')}</button></div>`;
+}
+
+/** 없는 주소: 다시 시도해도 나오지 않으므로 갈 곳을 준다 */
+export function notFoundState(kind: 'artist' | 'fanclub' | 'post' | 'board' | 'release') {
+  const ja = document.documentElement.lang === 'ja';
+  const to = { artist: ['#/artists', '아티스트 전체 보기', 'アーティスト一覧'], fanclub: ['#/fanclub', '팬클럽 목록 보기', 'ファンクラブ一覧'], post: ['#/community', '커뮤니티로 가기', 'コミュニティへ'], board: ['#/community', '커뮤니티로 가기', 'コミュニティへ'], release: ['#/goods', '앨범·굿즈 보기', 'アルバム・グッズへ'] }[kind];
+  const title = { artist: ['등록되지 않은 아티스트예요', '登録されていないアーティストです'], fanclub: ['등록되지 않은 팬클럽이에요', '登録されていないファンクラブです'], post: ['삭제됐거나 없는 글이에요', '削除されたか、存在しない投稿です'], board: ['없는 게시판이에요', '存在しない掲示板です'], release: ['찾을 수 없는 상품이에요', '商品が見つかりません'] }[kind];
+  return `<div class="page"><section class="empty is-missing"><h1>${title[ja ? 1 : 0]}</h1><p>${ja ? 'アドレスをご確認ください。名前で検索することもできます。' : '주소를 확인하거나 이름으로 검색해 보세요.'}</p><div class="empty-acts"><a class="btn btn-solid" href="${to[0]}">${to[ja ? 2 : 1]}</a><a class="btn btn-line" href="#/search">${ja ? '検索' : '검색'}</a></div></section></div>`;
 }
 
 export function sectionHead(title: string, { href = '', sub = '', extra = '' } = {}) {

@@ -114,7 +114,8 @@ export function forgetSession() {
 export async function refreshMe2() { state.me = await refreshMe().catch(() => state.me); emit('auth'); }
 
 export async function logout() {
-  await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
+  /* 서버가 로그아웃하지 못했는데 화면만 로그아웃하면 공용 기기에 로그인이 남는다. 이미 끊긴 세션(401)만 성공으로 본다 */
+  await api('/api/auth/logout', { method: 'POST' }).catch((e) => { if ((e as { status?: number })?.status !== 401) throw e; });
   setToken(null);
   state.me = null;
   state.follows = [];

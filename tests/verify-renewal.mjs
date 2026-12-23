@@ -64,7 +64,7 @@ const H = load('howto-data.ts');
 
 /* ── 2. 아티스트 테마 ── */
 {
-  const T = load('artist-theme.ts');
+  const T = load('artist-theme.ts', { './ui': { photoSrc: (src) => src } });
   const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
   const lum = (c) => { const f = (v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
   const cr = (a, b) => { const x = lum(rgb(a)), y = lum(rgb(b)); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };

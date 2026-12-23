@@ -65,6 +65,7 @@ export function mountCoverMotion(host:HTMLElement, view:HTMLElement, flip:HTMLBu
       view.getAnimations({subtree:true}).forEach(a=>a.cancel());
       for(const k of ['--cx','--cy','--lens-x','--lens-y'])view.style.removeProperty(k);
     }
+    if(unavailable)host.dataset.disc='static';
     visibility();
   }
   function point(e:PointerEvent){

@@ -1,4 +1,4 @@
-import { esc, icon, safeImage } from '../ui';
+import { esc, icon, photoSrc, photoFallback, PHOTO_ERROR } from '../ui';
 import { safeExternal } from '../pages/_safety';
 import { getLocale } from '../i18n';
 import { guide, reviewDate, mainPlan, isJoinFee } from './guides';
@@ -37,10 +37,10 @@ function out(url: string, label: string, cls = '') {
     ? `<a class="${cls}" target="_blank" rel="noopener noreferrer" href="${esc(href)}">${esc(label)}${icon('i-ext', 'ic xs')}</a>`
     : '';
 }
-export function picture(url?: string | null) {
-  const src = safeImage(url);
+export function picture(url?: string | null, w = 960) {
+  const src = photoSrc(url, w);
   return src
-    ? `<img src="${esc(src)}" alt="" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">`
+    ? `<img src="${esc(src)}"${photoFallback(url, src)} alt="" decoding="async" referrerpolicy="no-referrer" onerror="${PHOTO_ERROR}">`
     : '';
 }
 export function cover(id: string, name: string, club: string, photo?: string | null, compact = false) {
@@ -56,10 +56,19 @@ type Row = {
   found: boolean;
   saleOpen?: boolean | null;
 };
+/* 해외 가입을 공식으로 받는데 거주지별 회비를 찾지 못한 팀은 「일본 거주자」 값으로 읽히면 안 된다. 요금이 같다고 단정하지도 않는다 */
+export function areaLabel(g: Guide, side: Side) {
+  if (side === 'ovs') return l('일본 외 거주자', '日本国外在住');
+  return !g.ovs && g.overseas === 'yes' ? l('공식 표기 회비', '公式記載の会費') : l('일본 거주자', '日本在住');
+}
+/* 거주 구분을 잘못 골라 가입하면 탈퇴해야 하고 환불되지 않는다고 입회 안내에 적은 팀(2026-12-23 원문 확인). 적혀 있지 않은 팀에는 쓰지 않는다 */
+const NO_REFUND_SIDE = new Set(['back-number', '프로미스나인', 'mrs-green-apple', 'official髭男dism', 'vaundy']);
+export const sideNoRefund = (id: string) => NO_REFUND_SIDE.has(id);
 export function matchGuide(x: Row) {
   const g = guide(x.artistId);
-  /* 직접 검토한 팀은 주소가 같을 때만, 조사분은 같은 공식 사이트일 때 쓴다 */
-  return x.found && x.saleOpen !== false && g && (x.entry === g.entry || (!!g.level && host(x.entry) === host(g.entry))) ? g : undefined;
+  /* 직접 검토한 팀은 주소가 같을 때만, 조사분은 같은 공식 사이트이거나 확인해 적어 둔 등록 주소(register) 아래일 때 쓴다 */
+  const known = () => host(x.entry) === host(g!.entry) || (!!g!.register && (x.entry || '').startsWith(g!.register));
+  return x.found && x.saleOpen !== false && g && (x.entry === g.entry || (!!g.level && known())) ? g : undefined;
 }
 export function shelf(rows: Row[]) {
   const items = rows
@@ -72,7 +81,7 @@ export function shelf(rows: Row[]) {
       const g = guide(x.artistId)!,
         side = region(g),
         o = mainPlan(g[side]!);
-      return `<a class="me-feature" data-band="${esc(x.artistId)}" href="#/fanclub/${encodeURIComponent(x.artistId)}">${cover(x.artistId, g.name, g.club, x.photo, true)}<div class="me-stub"><span>${outdated(g) ? l('지난 자료 · ', '前回確認分・') : ''}${side === 'ovs' ? l('일본 외 거주', '海外在住') : l('일본 거주', '日本在住')} · ${tr(o.title)}<strong>${o.price} <small>${tax(o)}</small></strong></span><b>${l('가입 방법', '入会方法')}${icon('i-go')}</b></div></a>`;
+      return `<a class="me-feature" data-band="${esc(x.artistId)}" href="#/fanclub/${encodeURIComponent(x.artistId)}">${cover(x.artistId, g.name, g.club, x.photo, true)}<div class="me-stub"><span>${outdated(g) ? l('지난 자료 · ', '前回確認分・') : ''}${areaLabel(g, side)} · ${tr(o.title)}<strong>${o.price} <small>${tax(o)}</small></strong></span><b>${l('가입 방법', '入会方法')}${icon('i-go')}</b></div></a>`;
     })
     .join('')}</section>`;
 }
@@ -123,7 +132,7 @@ export function guideBody(g: Guide, side: Side, o: Plan) {
         `「${o.title[1]}」に該当するコースと発送の有無を確認。決済後はマイページで会員状態と期限を確認。`,
       ],
     ] as Text[]);
-  return `<p class="me-intro">${tr(g.intro)}</p><p class="me-choice">${overseas ? l('일본 외 거주', '日本国外') : l('일본 거주', '日本国内')} · ${tr(o.title)} · ${o.price} (${tax(o)})</p><ol class="me-path">${steps.map((x, i) => `<li><span>0${i + 1}</span><div>${tr(x)}${i === 0 ? out(g.entry, l('공식 입회 안내', '公式の入会案内')) : ''}${i === 1 && g.plus === 'mga' ? out(joinUrl(g, side), overseas ? l('일본 외 거주자 · 신규 입회', '日本国外・新規入会') : l('일본 거주자 · 신규 입회', '日本国内・新規入会')) : ''}${i === 1 && idChoice ? `<div>${out(joinUrl(g, side), l('ID 없음 · 신규', 'IDなし・新規'))}${out(joinUrl(g, side, true), l('ID 있음 · 로그인', 'IDあり・ログイン'))}</div>` : ''}</div></li>`).join('')}</ol>`;
+  return `<p class="me-intro">${tr(g.intro)}</p><p class="me-choice">${areaLabel(g, side)} · ${tr(o.title)} · ${o.price} (${tax(o)})</p><ol class="me-path">${steps.map((x, i) => `<li><span>0${i + 1}</span><div>${tr(x)}${i === 0 ? out(g.entry, l('공식 입회 안내', '公式の入会案内')) : ''}${i === 1 && g.plus === 'mga' ? out(joinUrl(g, side), overseas ? l('일본 외 거주자 · 신규 입회', '日本国外・新規入会') : l('일본 거주자 · 신규 입회', '日本国内・新規入会')) : ''}${i === 1 && idChoice ? `<div>${out(joinUrl(g, side), l('ID 없음 · 신규', 'IDなし・新規'))}${out(joinUrl(g, side, true), l('ID 있음 · 로그인', 'IDあり・ログイン'))}</div>` : ''}</div></li>`).join('')}</ol>`;
 }
 /* 공식 문구에 「A + B」로 적힌 금액을 줄로 나눠 보여 준다. 합계가 공식에 없으면 더한 값임을 밝힌다 */
 function billHtml(o: Plan, plans: Plan[] = []) {
@@ -142,6 +151,6 @@ function rest(o: Plan) {
 }
 export function receipt(g: Guide, o: Plan, side: Side) {
   const entry = g.entry;
-  const area = side === 'ovs' ? l('일본 외 거주자', '日本国外在住') : l('일본 거주자', '日本在住');
-  return `<div class="me-price-detail${o.conflict ? ' me-conflict' : ''}"><p>${outdated(g) ? l('이전 확인 금액 · 공식 사이트에서 재확인', '前回の金額・公式で要確認') + ' · ' : ''}${area} · ${tax(o)}${o.conflict ? ' · ' + l('공식 가격 불일치', '公式記載に相違あり') : ''}</p>${billHtml(o, g[side] || [])}${rest(o) ? `<strong>${rest(o)}</strong>` : ''}<dl><dt>${l('결제', '支払い')}</dt><dd>${tr(o.pay)}</dd><dt>${l('갱신', '継続')}</dt><dd>${tr(o.renew)}</dd></dl><div class="me-sources">${out(entry, l('회비 원문', '入会ページ'))}${g.source ? out(g.source, l('공식 FAQ·결제', '公式FAQ・決済')) : ''}${g.extra ? out(g.extra, l('가입 규정·절차', '規約・手続き')) : ''}<span>${l('자료 확인', '確認日')} ${stamp(g)}</span></div></div>`;
+  const area = areaLabel(g, side);
+  return `<div class="me-price-detail${o.conflict ? ' me-conflict' : ''}"><p>${outdated(g) ? l('이전 확인 금액 · 공식 사이트에서 재확인', '前回の金額・公式で要確認') + ' · ' : ''}${area} · ${tax(o)}${o.conflict ? ' · ' + l('공식 가격 불일치', '公式記載に相違あり') : ''}</p>${g.caution ? `<p class="me-caution" role="note">${tr(g.caution)}</p>` : ''}${billHtml(o, g[side] || [])}${rest(o) ? `<strong>${rest(o)}</strong>` : ''}<dl><dt>${l('결제', '支払い')}</dt><dd>${tr(o.pay)}</dd><dt>${l('갱신', '継続')}</dt><dd>${tr(o.renew)}</dd></dl><div class="me-sources">${out(entry, l('회비 원문', '入会ページ'))}${g.source ? out(g.source, l('공식 FAQ·결제', '公式FAQ・決済')) : ''}${g.extra ? out(g.extra, l('가입 규정·절차', '規約・手続き')) : ''}<span>${l('자료 확인', '確認日')} ${stamp(g)}</span></div></div>`;
 }

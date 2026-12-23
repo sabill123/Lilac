@@ -176,6 +176,8 @@ body.has-player .tl-top { --pl-h-on: var(--pl-h, 68px); }
 .tl-pd-imgbox::before { content: ""; position: absolute; inset: 0; border: 1px solid #242428; border-radius: 10px; opacity: .1; z-index: 1; }
 .tl-pd-imgbox > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .tl-pd-imgbox.is-photo > img { object-position: 50% 22%; }
+/* 가로로 만든 포스터는 세로 칸에 맞춰 자르면 제목이 잘린다 — 그림 비율 그대로 보인다 */
+.tl-pd-imgbox.is-wide { height: auto; align-self: flex-start; aspect-ratio: var(--pd-ratio, 3 / 2); }
 .tl-pd-imgbox .datebox b { font-size: 56px; }
 .tl-pd-info { flex: 1; min-width: 0; }
 .tl-pd-info .tl-flag-area { margin-bottom: 17px; }

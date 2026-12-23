@@ -134,6 +134,7 @@
 #page .me-prov p { margin: 0; }
 #page .me-ovs { padding: 16px 18px; border-radius: 12px; background: #efece5; color: var(--zn-ink); font-size: 15px; }
 #page .me-ovs[data-ovs="yes"] { background: #e9f3ea; color: #173d22; }
+#page .me-price-detail .me-caution { margin: 10px 0 14px; padding: 14px 16px; border-radius: 12px; background: #fbf3df; color: #4d3a06; font-size: 15px; line-height: 1.65; }
 #page .me-ovs[data-ovs="no"] { background: #fbf3df; color: #4d3a06; }
 #page .me-how { font-size: 13.5px; color: var(--zn-ink-3); }
 #page .me-unknown, #page .me-srcs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }

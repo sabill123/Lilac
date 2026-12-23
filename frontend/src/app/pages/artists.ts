@@ -4,7 +4,7 @@ import { safeExternal } from './_safety';
 import { api } from '../../api';
 import { state, buyerCurrency } from '../state';
 import { t, getLocale } from '../i18n';
-import { esc, icon, img, skeletonRows, skeletonCards, errorState, emptyState, genreLabel, safeImage } from '../ui';
+import { esc, icon, img, skeletonRows, skeletonCards, errorState, notFoundState, emptyState, genreLabel, safeImage, photoSrc, photoFallback } from '../ui';
 import { artistCard, posterCard, newsRow, goodsCard, followButton, bindFollow, artistName, releaseCard, concertRegistry } from '../cards';
 import type { ArtistLite, Concert, News, Offer, Release } from '../cards';
 import '../artist-hub.css';
@@ -44,7 +44,7 @@ export async function renderArtists(root: HTMLElement, alive: () => boolean) {
   const top = items.slice(0, 28);
   if (top.length >= 10) {
     const half = Math.ceil(top.length / 2);
-    const chip = (x: ArtistLite) => `<a class="fx-mq-item" href="#/artist/${encodeURIComponent(x.id)}" draggable="false">${x.photo || x.artwork ? `<img src="${esc((x.photo || x.artwork)!)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-ini="${esc(x.name.slice(0, 1))}" onerror="var s=document.createElement('span');s.className='fx-mq-ini';s.textContent=this.dataset.ini||'';this.replaceWith(s)">` : `<span class="fx-mq-ini">${esc(x.name.slice(0, 1))}</span>`}${esc(artistName(x))}${x.nameOriginal && x.nameOriginal !== x.name ? `<small>${esc(x.nameOriginal)}</small>` : ''}</a>`;
+    const chip = (x: ArtistLite) => `<a class="fx-mq-item" href="#/artist/${encodeURIComponent(x.id)}" draggable="false">${x.photo || x.artwork ? `<img src="${esc(photoSrc(x.photo || x.artwork, 160))}"${photoFallback(x.photo || x.artwork, photoSrc(x.photo || x.artwork, 160))} alt="" loading="lazy" referrerpolicy="no-referrer" data-ini="${esc(x.name.slice(0, 1))}" onerror="if(this.dataset.original){this.src=this.dataset.original;this.removeAttribute('data-original');return}var s=document.createElement('span');s.className='fx-mq-ini';s.textContent=this.dataset.ini||'';this.replaceWith(s)">` : `<span class="fx-mq-ini">${esc(x.name.slice(0, 1))}</span>`}${esc(artistName(x))}${x.nameOriginal && x.nameOriginal !== x.name ? `<small>${esc(x.nameOriginal)}</small>` : ''}</a>`;
     const row = (list: ArtistLite[]) => `<div class="fx-mq-row">${list.map(chip).join('')}${list.map(chip).join('').replace(/<a /g, '<a tabindex="-1" aria-hidden="true" ')}</div>`;
     const mq = root.querySelector<HTMLElement>('#aMq')!;
     mq.innerHTML = `<div class="fx-mq" aria-label="${esc(t('home.artists'))}">${row(top.slice(0, half))}${row(top.slice(half))}</div>`;
@@ -87,8 +87,9 @@ export async function renderArtist(root: HTMLElement, alive: () => boolean, key:
   try {
     p = await api('/api/live/artist?' + qs + '&edition=' + ed);
     if ((p as unknown as { error?: string }).error) throw new Error('nf');
-  } catch {
+  } catch (e) {
     if (!alive()) return;
+    if ((e as { status?: number }).status === 404 || (e as Error).message === 'nf') { root.innerHTML = notFoundState('artist'); return; }
     root.innerHTML = errorState(t('err.generic'));
     root.querySelector('[data-retry]')?.addEventListener('click', () => renderArtist(root, alive, key));
     return;
@@ -117,7 +118,7 @@ export async function renderArtist(root: HTMLElement, alive: () => boolean, key:
   const themeKey = { id: p.id, name: p.name, names: p.names };
   root.innerHTML = '<div class="artist-hub detail-artist"' + themeAttrs(themeKey) + '>'
     + '<section class="ah-hero' + (verified ? ' is-photo' : ' is-soft') + '" aria-labelledby="ahName">'
-    + (photo ? '<img class="ah-photo" src="' + esc(photo) + '" alt="' + esc(name) + (verified ? ' · ' + AL('공식 프로필 사진', '公式プロフィール写真') : '') + '" decoding="async" fetchpriority="high" referrerpolicy="no-referrer" data-ah-photo>' : '')
+    + (photo ? '<img class="ah-photo" src="' + esc(photoSrc(photo, verified ? 1600 : 480)) + '"' + photoFallback(photo, photoSrc(photo, verified ? 1600 : 480)) + ' alt="' + esc(name) + (verified ? ' · ' + AL('공식 프로필 사진', '公式プロフィール写真') : '') + '" decoding="async" fetchpriority="high" referrerpolicy="no-referrer" data-ah-photo>' : '')
     + '<div class="ah-shade" aria-hidden="true"></div>'
     + '<div class="ah-copy">'
     + '<h1 id="ahName" data-public-name>' + esc(name) + '</h1>'
@@ -142,7 +143,7 @@ export async function renderArtist(root: HTMLElement, alive: () => boolean, key:
   bindFollow(root);
   refineThemeFromPhoto(root.querySelector<HTMLElement>('.artist-hub'), photo);
   // 사진을 못 불러오면 빈 배경 대신 글자만 보이는 간결한 머리로 바꾼다
-  root.querySelector<HTMLImageElement>('[data-ah-photo]')?.addEventListener('error', (e) => { const im = e.currentTarget as HTMLImageElement; im.closest('.ah-hero')?.classList.replace('is-photo', 'is-soft'); im.remove(); }, { once: true });
+  root.querySelector<HTMLImageElement>('[data-ah-photo]')?.addEventListener('error', (e) => { const im = e.currentTarget as HTMLImageElement; if (im.dataset.original) { im.src = im.dataset.original; im.removeAttribute('data-original'); return; } im.closest('.ah-hero')?.classList.replace('is-photo', 'is-soft'); im.remove(); });
 
   // 섹션 바로가기: 해시 경로를 바꾸지 않고 스크롤한다. 보고 있는 섹션을 표시한다.
   const nav = root.querySelector<HTMLElement>('.ah-nav');

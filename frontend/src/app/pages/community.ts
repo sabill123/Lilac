@@ -9,7 +9,7 @@ import {notices} from '../pilot/common';
 import { api } from '../../api';
 import { state, sessionReady } from '../state';
 import { t, getLocale } from '../i18n';
-import { esc, icon, img, toast, skeletonRows, errorState, params, safeHref } from '../ui';
+import { esc, icon, img, toast, skeletonRows, errorState, notFoundState, params, safeHref } from '../ui';
 import { ct } from '../cm-i18n';
 import type { CmKey } from '../cm-i18n';
 import { artistName, posterCard } from '../cards';
@@ -139,14 +139,14 @@ async function fillSide(side: HTMLElement, b: Board, alive: () => boolean) {
   const price = ovs?.annual ? (ovs.annual.cur === 'USD' ? `${ovs.annual.v} USD` : `¥${ovs.annual.v.toLocaleString()}`) : ff?.fees?.annual ? `¥${ff.fees.annual.toLocaleString()}` : '';
   side.innerHTML = `
     ${fc && (fc.name || ff?.name || price) ? `<a class="fb-fc" href="#/fanclub/${enc(b.artist.id)}"${themeAttrs(b.artist)}>
-      ${img(ff?.image || photoOf(b.artist), '', 'fc-mini-img', { ratio: '1/1', initial: fc.name || b.artist.name })}
+      ${img(ff?.image || photoOf(b.artist), '', 'fc-mini-img', { w: ff?.image ? 0 : 480, ratio: '1/1', initial: fc.name || b.artist.name })}
       <span class="fb-fc-t">${fc.name || ff?.name ? `<em>${esc(t('fc.official'))}</em>` : ''}<b>${esc(fc.name || ff?.name || t('fc.official'))}</b>${price ? `<span>${esc(t('fc.annual'))} ${esc(price)}${ovs?.annual ? ` · ${esc(t('fcl.ovs'))}` : ''}</span>` : ''}${ff?.overseas === 'yes' ? `<span class="ok">${esc(t('fc.overseas.yes2'))}</span>` : ff?.overseas === 'no' ? `<span>${esc(t('fc.overseas.no2'))}</span>` : ''}</span>
     </a>` : ''}
     ${howtoBox(b.artist, fc?.name || ff?.name || null, { compact: true })}
     ${shows.length ? `<section class="fb-box"><h2>${ct('side.shows')}</h2><ul class="side-shows">${shows.map((c) => `<li>${posterCard(c)}</li>`).join('')}</ul></section>` : ''}`;
 }
 
-const artistTile = (x: { id: string; artist: GArtist; posts: number }) => `<li><a class="fb-at" href="${galHref(x.id)}">${img(photoOf(x.artist), '', 'fb-at-img', { ratio: '1/1', initial: x.artist.name })}<b>${esc(artistName(x.artist))}</b></a></li>`;
+const artistTile = (x: { id: string; artist: GArtist; posts: number }) => `<li><a class="fb-at" href="${galHref(x.id)}">${img(photoOf(x.artist), '', 'fb-at-img', { w: 480, ratio: '1/1', initial: x.artist.name })}<b>${esc(artistName(x.artist))}</b></a></li>`;
 
 async function renderHub(root: HTMLElement, alive: () => boolean) {
   const hot = params().get('sort') === 'hot';
@@ -225,8 +225,9 @@ async function renderBoard(root: HTMLElement, alive: () => boolean, id: string) 
   const page = Math.max(1, Number(q.get('page')) || 1);
   const view = getView();
   root.innerHTML = `<div class="page cm fb fb-board">${skeletonRows(6, 'sk-block')}</div>`;
-  const r = await api(`/api/community/b/${enc(id)}?${new URLSearchParams({ page: String(page), head, mode, q: qq, field: 'all' })}`).catch((e) => ({ error: e.message }));
+  const r = await api(`/api/community/b/${enc(id)}?${new URLSearchParams({ page: String(page), head, mode, q: qq, field: 'all' })}`).catch((e) => ({ error: e.message, status: e.status }));
   if (!alive()) return;
+  if (r.status === 404) { root.innerHTML = notFoundState('board'); return; }
   if (r.error) { root.innerHTML = `<div class="page cm fb"><div class="fb-empty"><p>${esc(r.error)}</p><a class="btn btn-line" href="#/community">${ct('hub.title')}</a></div></div>`; return; }
   const b: Board = r.board;
   document.title = `${gname(b)} · ${ct('hub.title')} · Lilac`;
@@ -304,10 +305,11 @@ function bodyHtml(body: string, images: Thumb[]) {
 async function renderPost(root: HTMLElement, alive: () => boolean, id: string, no: number) {
   root.innerHTML = `<div class="page cm fb fb-board">${skeletonRows(6, 'sk-block')}</div>`;
   const [v, l] = await Promise.all([
-    api(`/api/community/b/${enc(id)}/${no}`).catch((e) => ({ error: e.message })),
+    api(`/api/community/b/${enc(id)}/${no}`).catch((e) => ({ error: e.message, status: e.status })),
     api(`/api/community/b/${enc(id)}?page=1`).catch(() => null),
   ]);
   if (!alive()) return;
+  if (v.status === 404) { root.innerHTML = notFoundState(l ? 'post' : 'board'); return; }
   if (v.error) { root.innerHTML = `<div class="page cm fb"><div class="fb-empty"><p>${esc(v.error)}</p><a class="btn btn-line" href="${galHref(id)}">${ct('post.list')}</a></div></div>`; return; }
   const b: Board = { ...v.board, posts: l?.board?.posts };
   const p: Post = v.post;
