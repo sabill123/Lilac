@@ -58,6 +58,8 @@ const JP_GENRE = /^(j-pop|j-rock|アニメ|anime|歌謡曲|演歌|enka|일본 �
 const fitVerdict = (v) => { const out = Object.fromEntries(['overseasCard', 'debitNg', 'phoneJp', 'shipOverseasNo'].filter((k) => v?.[k] === true).map((k) => [k, true])); return Object.keys(out).length ? out : null; };
 const norm = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/[\s.・·'’"“”!?&＆_-]/g, '');
 
+/* 갱신 순서: 팬클럽이 확인된 팀 먼저, 그 안에서는 마지막으로 읽은 지 오래된 순. 규칙이 바뀐 것만으로 순서를 앞당기면 어제 읽은 팀이 2주 묵은 팀과 섞인다 */
+export const fcDueOrder = (x, y) => x.rank - y.rank || (y.age === x.age ? 0 : y.age - x.age);
 export function createLiveService({ dbDir, readJson, writeJson = null, rosterLock = null, getCharts, assistanceCollector = collectAssistance, portraitCollector = collectOfficialPortrait, artistPhotoLookup = deezerArtist, displayNameCollectors = { ko: koreanNamesFor, ja: japaneseNamesFor }, displayNameWaitMs = 4000, artworkFetcher = fetchArtwork, readCatalog = null }) {
   /* 카탈로그(약 20MB)를 요청마다 다시 읽지 않는다: 서버가 준 readCatalog(파일이 바뀔 때만 다시 읽음)를 쓰고,
      없으면 같은 규칙(mtime)으로 한 번만 읽어 둔다. 동시에 들어온 요청은 같은 읽기를 기다린다. */
@@ -1831,9 +1833,9 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
       const tried = pk?.cache?.checkedAt ? now() - Date.parse(pk.cache.checkedAt) : Infinity;
       const oldRule = pk?.fc?.found && pk.fc.factsRule !== FC_FACTS_RULE;
       if (!(oldRule || age > (pk?.fc?.found ? 6 : 24) * HOUR) || (pk?.cache?.lastError && tried < HOUR)) continue;
-      due.push({ a, prior: pk?.fc || null, rank: (pk?.fc?.found || GUIDE_ENTRY[a.id] ? 0 : 1), age: oldRule ? Infinity : age });
+      due.push({ a, prior: pk?.fc || null, rank: (pk?.fc?.found || GUIDE_ENTRY[a.id] ? 0 : 1), age });
     }
-    due.sort((x, y) => x.rank - y.rank || (y.age === x.age ? 0 : y.age - x.age));
+    due.sort(fcDueOrder);
     let ok = 0, failed = 0;
     for (const { a, prior } of due.slice(0, max)) {
       const e = await revalidate(`fc-${a.id}`, async () => ({ items: [], fc: await findFanclub(a, prior), sources: [{ provider: 'official-site', ok: true }] })).catch((err) => ({ lastError: String(err?.message || err) }));

@@ -181,4 +181,11 @@ await test('커뮤니티 허브: 시험 글만 있는 게시판은 활동으로 
   assert.deepEqual([g.fanclub.posts, g.fanclub.week, g.fanclub.last], [1, 1, now], '이번 주 시험 글만 주간 수에서 뺀다');
   assert.deepEqual([g.ticket.posts, g.ticket.week, g.ticket.last], [0, 0, null]);
 });
+await test('팬클럽 갱신 순서: 확인된 팀 중 가장 오래 묵은 팀부터', () => {
+  const src = fs.readFileSync(new URL('../backend/lib/live/service.mjs', import.meta.url), 'utf8');
+  const order = vm.runInNewContext(src.match(/export const fcDueOrder = (.*);\n/)[1]);
+  const rows = [{ id: '어제', rank: 0, age: 20 }, { id: '없음', rank: 1, age: Infinity }, { id: '2주', rank: 0, age: 340 }, { id: '처음', rank: 0, age: Infinity }];
+  assert.deepEqual(rows.sort(order).map((r) => r.id), ['처음', '2주', '어제', '없음']);
+  assert.match(src, /due\.push\(\{[^}]*, age \}\)/, '규칙 변경을 나이로 바꿔 넣지 않는다');
+});
 console.log(`\n${n} passed`);
