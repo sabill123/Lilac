@@ -1,4 +1,4 @@
-# 프론트엔드 빌드 입력만 올린다. API는 vercel.json에서 Render 백엔드로 넘긴다.
+# 프론트엔드 빌드 입력과 사진 줄이기 함수만 올린다. 나머지 API는 vercel.json에서 Render 백엔드로 넘긴다.
 **
 !frontend
 !frontend/package.json
@@ -12,6 +12,18 @@
 !frontend/src/**
 !frontend/public
 !frontend/public/**
+!api
+!api/photo.mjs
+!api/package.json
+!backend
+!backend/package.json
+!backend/package-lock.json
+!backend/lib
+!backend/lib/live
+!backend/lib/live/photo-function.mjs
+!backend/lib/live/photo-thumb.mjs
+!backend/lib/live/progressive-dc.mjs
+!backend/lib/live/image-proxy.mjs
 !vercel.json
 !.vercelignore
 **/node_modules/**

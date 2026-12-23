@@ -2072,6 +2072,7 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
     const imgCache = new Map();
     const imgInflight = new Map();
     const thumbs = createThumbs({ fetcher: artworkFetcher });
+    const resizePhotosHere = process.env.LILAC_PHOTO_RESIZE ? process.env.LILAC_PHOTO_RESIZE === '1' : process.env.NODE_ENV !== 'production';
     let imgCacheBytes = 0;
     /* 현재 로스터의 확인된 공식 사진 주소만. 사진을 줄이는 쪽(Vercel 함수)도 이 목록으로 허용 여부를 정한다 */
     const officialPhotoUrls = async () => new Set((await roster().catch(()=>[])).flatMap(a => { const p=currentPortrait(a);if(p?.method!=='official-profile'||!p.imageUrl)return [];try{return [new URL(p.imageUrl).href];}catch{return [];} }));
@@ -2087,8 +2088,10 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
       const trustedImage = href => isKnownPoster(href) || officialImages.has(href);
       try { u = validateArtworkUrl(String(req.query.u || ''), { trusted: trustedImage }); } catch (e) { return res.status(e.status || 400).end(); }
       const key = u.href;
-      /* w= 는 저장된 공식 프로필 사진만. 줄인 사진은 Vercel 엣지가 7일 보관해 무료 서버가 같은 일을 되풀이하지 않는다 */
+      /* w= 는 저장된 공식 프로필 사진만. 운영에서는 Vercel 함수(api/photo.mjs)가 처리해 이 서버까지 오지 않는다.
+         운영 서버(512MB)에서 직접 줄이면 505MB까지 올라가 다른 요청을 거절했다 → 직접 온 요청은 줄이지 않고 404(화면은 원본으로 되돌아간다) */
       if (req.query.w !== undefined) {
+        if (!resizePhotosHere) return res.status(404).set('Cache-Control', 'no-store').end();
         const w = thumbWidth(req.query.w);
         if (!w) return res.status(400).end();
         if (!officialImages.has(key)) return res.status(403).end();
