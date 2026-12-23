@@ -1,0 +1,66 @@
+/* 화면 기준선 (2026-12-23)
+   머리·표지·본문·목록이 저마다 다른 폭(1280/1440/1240/1120)과 여백을 써서 왼쪽 시작점이 화면마다 달랐다.
+   실측(1440 화면): 머리 105 · 표지 글 72 · 홈 구역 48 · 응모 안내 141 · 공연 153.
+   여기서 하나로 맞춘다: 본문 폭 1280, 좌우 = max(--pad, (화면 - 1280) / 2). 이 파일은 맨 마지막에 불러온다. */
+:root { --ls-max: 1280px; --ls-read: 860px; --ls-h1: clamp(28px, 1.6vw + 18px, 40px); --ls-h2: 24px; --ls-top: clamp(24px, 3.4vw, 48px); }
+@media (max-width: 760px) { :root { --ls-h2: 20px; } }
+
+/* 1. 머리: 안쪽 내용이 본문과 같은 선에서 시작하고 끝난다 */
+#hdr.hdr .hdr-in { max-width: calc(var(--ls-max) + 2 * var(--pad)); padding-inline: var(--pad); }
+.header-server-time, .content-language-bar { max-width: calc(var(--ls-max) + 2 * var(--pad)); }
+
+/* 2. 일반 화면 */
+#page.page:not(.is-home) { max-width: calc(var(--ls-max) + 2 * var(--pad)); padding-inline: var(--pad); padding-top: var(--ls-top); }
+#page.page:not(.is-home):has(> .tl), #page.page:not(.is-home):has(> .live-view > .tl) { max-width: none; padding-inline: 0; padding-top: 0; }
+.tl { --tl-w: var(--ls-max); }
+#page > .tl:first-child, #page > .live-view > .tl:first-child { padding-top: var(--ls-top); margin-top: 0; }
+
+/* 3. 홈: 구역마다 같은 좌우 */
+#page.is-home > :not(.home-cover, .stage, script, style, template) { width: auto; max-width: none; padding-inline: 0; margin-inline: max(var(--pad), calc((100% - var(--ls-max)) / 2)); }
+@media (min-width: 1024px) { #page.is-home > .home-cover { --stage-gutter: max(var(--pad), calc((100% - var(--ls-max)) / 2)); } }
+/* 넓은 화면에서는 가로로 넘기는 줄도 본문 폭 안에 둔다(좁은 화면은 지금처럼 화면 끝까지) */
+@media (min-width: 1392px) { #page.is-home .v2-rail { margin-inline: 0; padding-inline: 0; scroll-padding-inline: 0; } }
+/* 포스터가 네 장 이하면 여섯 칸 중 두 칸이 비어 보였다: 네 칸으로 채운다 */
+@media (min-width: 1024px) { #page.is-home .h-posters:not(:has(> :nth-child(5))) { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+/* 4. 해외 팬 응모 안내: 홈에서는 두 번 들여쓰고 공연 화면에서는 여백이 없었다 */
+.pl-list { width: auto; max-width: none; margin-inline: 0; padding-inline: 0; }
+.tl > .pl-list, #page:has(> .tl) > .pl-list, .live-view > .pl-list { margin-inline: max(var(--pad), calc((100% - var(--ls-max)) / 2)); }
+
+/* 5. 제목 크기와 시작 높이 */
+#page#page :is(.page-head h1, .me-head h1, .tl-page-heading h1, .tl-page-title, .fb-dir-top h1, .hw-heading h1, .fb-id h1) { font-size: var(--ls-h1); line-height: 1.2; }
+#page#page :is(.me-head, .fb-dir-top, .hw-heading, .fb-cover) { margin-top: 0; }
+#page#page .fb-id { padding-top: 0; }
+#page .tl-page-heading { padding-top: 0; }
+#page#page :is(.sec-head h2, .tl-sec-title, .pl-list h2, .pdp-sec > h2, .assist-head h2, .me-heading h2, .hwb-head h2, .award-updates h2, .ha-heading h2) { font-size: var(--ls-h2); line-height: 1.34; }
+
+/* 6. 팬클럽 상세: 구역 이동 줄을 본문 단과 같은 선에 */
+#page .pdp-detail { max-width: var(--ls-read); }
+@media (min-width: 1024px) { #page .detail-fanclub .pdp-tabs { padding-inline: max(0px, calc((100% - var(--ls-read)) / 2)); } }
+
+/* 7. 팬클럽 카드: 금액 자리에 긴 계산식이 오면 굵은 큰 글씨로 세 줄을 차지했다 */
+.fct-price.is-long b { font-size: 14px; font-weight: 650; line-height: 1.45; overflow-wrap: anywhere; }
+
+/* 8. 손가락으로 누르는 영역 44px (휴대폰·태블릿, 손가락으로 쓰는 넓은 화면) */
+@media (max-width: 1024px), (pointer: coarse) {
+  /* 펼침 세모(list-item)는 그대로 두고 높이만 키운다 */
+  #page details > summary { box-sizing: border-box; min-height: 44px; padding-block: 10px; }
+  .ftr-links a { min-height: 44px; padding-inline: 4px; }
+  #page .crumbs a { display: inline-flex; align-items: center; min-height: 44px; }
+  #page .browse-auth-back { display: flex; align-items: center; justify-content: center; min-height: 44px; }
+  #page :is(.artist-stream-card, .ha-search) { min-height: 44px; }
+  #page :is(.ha-search) { display: inline-flex; align-items: center; }
+  #page :is(.mini-list, .gal-rank) > li > a, #page .crow-main > a { min-height: 44px; align-items: center; }
+  #page .crow-main > a { display: flex; }
+  #page .cover-provenance a { display: inline-flex; align-items: center; min-height: 44px; }
+  #page .fb-post-main { min-height: 44px; }
+  #page .pcard-title button { min-height: 44px; }
+  #page details ol > li > a, #page .award-official-links a { display: inline-flex; align-items: center; min-height: 44px; }
+  /* 글 목록의 게시판 이름: 줄 높이는 그대로 두고 누르는 범위만 넓힌다 */
+  #page .fb-post .fb-origin { position: relative; }
+  #page .fb-post .fb-origin::after { content: ""; position: absolute; inset: -10px -8px; }
+  #page :is(.me-domain, .me-jumps, .sq-l, .hw-filters nav) a { min-width: 44px; justify-content: center; }
+}
+
+/* 9. 팬클럽 상세: 구역 이동을 누르면 제목이 이동 줄 바로 아래에 오게 (전에는 110px 넘게 비었다) */
+#page#page .detail-fanclub .pdp-sec { scroll-margin-top: 56px; }

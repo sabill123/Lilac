@@ -96,12 +96,14 @@ export async function renderFanclubPage(root: HTMLElement, alive: () => boolean)
     if (x.fees?.monthly) return `<b>${money(x.fees.monthly, 'JPY')}</b><span>${t('fc.perMonth')}</span>`;
     return `<span class="muted">${t('fcp.seePage')}</span>`;
   };
+  /* 금액 자리에 계산식처럼 긴 글이 오면 작은 글씨로 */
+  const priceBox = (h: string) => `<span class="fct-price${((/<b>([^<]*)<\/b>/.exec(h) || [])[1] || '').length > 12 ? ' is-long' : ''}">${h}</span>`;
   const row = (x: FcRow) => `<li class="fct" data-search="${esc([x.artist, x.artistKo, x.artistLatin, x.name,matchGuide(x)?.club,matchGuide(x)?.name,...(findNotice(x.artistId)?.aliases||[])].filter(Boolean).join(" ").normalize("NFKC").toLocaleLowerCase())}" data-ovs="${ovsOf(x)}" data-open="${isOpen(x) ? 1 : 0}">
       <a href="#/fanclub/${encodeURIComponent(x.artistId)}">
         <span class="fct-img">${safeImage(x.photo)?img(x.photo,'','',{ratio:'1/1',initial:x.artist}):safeImage(x.image) ? `<img src="${esc(safeImage(x.image))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="if(this.naturalWidth/this.naturalHeight<1.6)this.classList.add('fit')" onerror="this.remove()">` : img(x.photo, '', '', { ratio: '1/1', initial: x.artist })}${isOpen(x) ? `<em class="fct-open">${t('fcp.openNow')}</em>` : ''}</span>
         <span class="fct-artist">${nm(x)}</span>
         <b class="fct-name">${esc(matchGuide(x)?.club||clubName(x.name) || (plat(x) === 'weverse' ? 'Weverse Membership' : `${ja && x.artistLatin ? x.artistLatin : x.artist} ${t('fc.official')}`))}</b>
-        <span class="fct-price">${price(x)}</span>
+        ${priceBox(price(x))}
         <span class="fcl-cond">${cond(x)}</span>
         ${matchGuide(x)?'<span class="fresh fresh-c">'+(ja?'資料確認':'자료 확인')+' '+stamp(matchGuide(x))+(outdated(matchGuide(x))?(ja?' · 再確認':' · 재확인'):'')+'</span>':fanclubCacheNotice(x.cache, { compact: true })}
       </a>
