@@ -19,7 +19,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const RATE_MS = 1400;
 
 async function j(url, retry = 2) {
-  const r = await fetch(url, { headers: UA });
+  const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(10_000) });
   if (r.status === 503 && retry > 0) {
     await wait(4000);
     return j(url, retry - 1);
@@ -37,14 +37,16 @@ async function resolveMbid(name) {
      실제로 '=LOVE' 가 그래서 안 잡혔다(=, !, :, ~ 등이 연산자다).
      따옴표로 감싸 구문 그대로 찾게 한다. */
   const quoted = `"${String(name).replace(/"/g, '\\"')}"`;
+  let down = null;
   for (const q of [quoted, name]) {
     let d;
     try { d = await j(`${MB}/artist?query=${encodeURIComponent(q)}&fmt=json&limit=5`); }
-    catch { continue; }
+    catch (e) { down = e; await wait(RATE_MS); continue; }
     const hit = (d.artists || []).find((a) => norm(a.name) === norm(name) && (a.score ?? 0) >= 90);
     if (hit) return hit.id;
     await wait(RATE_MS);
   }
+  if (down) throw down; // 읽지 못한 것을 「없다」로 남기지 않는다
   return null;
 }
 
@@ -66,7 +68,8 @@ async function labelOf(mbid) {
    레이블 관계는 자주 생기는 데이터가 아니므로 넉넉히 둔다. */
 const RECHECK_DAYS = 30;
 
-export async function backfillOperator(artists, { log = () => {}, force = false } = {}) {
+export async function backfillOperator(artists, { log = () => {}, force = false, budgetMs = 90_000 } = {}) {
+  let streak = 0, stopped = false;
   let filled = 0, missing = 0, failed = 0, skipped = 0;
   const now = Date.now();
   for (const a of artists) {
@@ -78,6 +81,8 @@ export async function backfillOperator(artists, { log = () => {}, force = false 
       if (Number.isFinite(age) && age < RECHECK_DAYS) { skipped++; continue; }
     }
 
+    /* 한 번에 budgetMs까지만. 예전에는 전원을 끝내야 저장돼, 확인 기한이 한꺼번에 돌아오면 20분 넘게 다른 수집을 막고 재시작 때 처음부터 다시 했다 */
+    if (Date.now() - now >= budgetMs || streak >= 3) { stopped = true; break; }
     /* 이름 후보를 여러 개 시도한다.
        MusicBrainz 는 한국 아티스트를 영문명으로 올려두는 경우가 많아
        (레드벨벳→Red Velvet, 악뮤→AKMU) 한국어 이름만 던지면 못 찾는다.
@@ -99,6 +104,7 @@ export async function backfillOperator(artists, { log = () => {}, force = false 
         log(`  · ${a.name} — MusicBrainz 에 정확히 일치하는 아티스트가 없다 (${candidates.length}개 표기 시도)`);
         continue;
       }
+      streak = 0;
       const label = await labelOf(mbid);
       await wait(RATE_MS);
       if (!label) {
@@ -114,10 +120,10 @@ export async function backfillOperator(artists, { log = () => {}, force = false 
       filled++;
       log(`  ✓ ${a.name} → ${label}`);
     } catch (e) {
-      failed++;
+      failed++; streak++;
       log(`  ✗ ${a.name} — ${e.message}`);
       await wait(3000);
     }
   }
-  return { filled, missing, failed, skipped };
+  return { filled, missing, failed, skipped, stopped };
 }

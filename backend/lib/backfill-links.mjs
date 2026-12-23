@@ -27,7 +27,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const norm = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
 
 async function j(url, retry = 2) {
-  const r = await fetch(url, { headers: UA });
+  const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(10_000) });
   if (r.status === 503 && retry > 0) { await wait(4000); return j(url, retry - 1); }
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return r.json();
@@ -35,14 +35,16 @@ async function j(url, retry = 2) {
 
 export async function resolveMbid(a) {
   const cands = [...new Set([a.name, a.nameOriginal, a.nameJa, ...(a.aliases || []), a.searchTerm].filter(Boolean))];
+  let down = null;
   for (const c of cands) {
     for (const q of [`"${String(c).replace(/"/g, '\\"')}"`, c]) {
-      let d; try { d = await j(`${MB}/artist?query=${encodeURIComponent(q)}&fmt=json&limit=5`); } catch { continue; }
+      let d; try { d = await j(`${MB}/artist?query=${encodeURIComponent(q)}&fmt=json&limit=5`); } catch (e) { down = e; await wait(RATE_MS); continue; }
       const hit = (d.artists || []).find((x) => norm(x.name) === norm(c) && (x.score ?? 0) >= 90);
       if (hit) return hit.id;
       await wait(RATE_MS);
     }
   }
+  if (down) throw down; // 읽지 못한 것을 「등록돼 있지 않다」로 남기지 않는다
   return null;
 }
 
@@ -78,16 +80,20 @@ export function classifyUrls(rels) {
   return out;
 }
 
-export async function backfillLinks(artists, { log = () => {}, recheckDays = 30 } = {}) {
+export async function backfillLinks(artists, { log = () => {}, recheckDays = 30, budgetMs = 90_000 } = {}) {
+  let streak = 0, stopped = false;
   let filled = 0, missing = 0, failed = 0, skipped = 0;
   const now = Date.now();
   for (const a of artists) {
     if (a.linksCheckedAt && (now - Date.parse(a.linksCheckedAt)) / 864e5 < recheckDays) { skipped++; continue; }
+    /* 한 번에 budgetMs까지만. 예전에는 전원을 끝내야 저장돼, 확인 기한이 한꺼번에 돌아오면 20분 넘게 다른 수집을 막고 재시작 때 처음부터 다시 했다 */
+    if (Date.now() - now >= budgetMs || streak >= 3) { stopped = true; break; }
     try {
       const mbid = a.mbid || a.operatorMbid || (await resolveMbid(a));
       await wait(RATE_MS);
       if (!mbid) { missing++; a.linksCheckedAt = new Date().toISOString(); log(`  · ${a.name} — MusicBrainz 미등록`); continue; }
       a.mbid = mbid;
+      streak = 0;
       const d = await j(`${MB}/artist/${mbid}?inc=url-rels&fmt=json`);
       await wait(RATE_MS);
       const auto = classifyUrls((d.relations || []).filter((r) => r['target-type'] === 'url'));
@@ -100,8 +106,8 @@ export async function backfillLinks(artists, { log = () => {}, recheckDays = 30 
       if (n) { filled++; log(`  ✓ ${a.name} — ${Object.keys(auto).join(', ')}`); }
       else { missing++; log(`  · ${a.name} — URL 관계 없음`); }
     } catch (e) {
-      failed++; log(`  ✗ ${a.name} — ${e.message}`); await wait(3000);
+      failed++; streak++; log(`  ✗ ${a.name} — ${e.message}`); await wait(3000);
     }
   }
-  return { filled, missing, failed, skipped };
+  return { filled, missing, failed, skipped, stopped };
 }

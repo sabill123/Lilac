@@ -11,6 +11,8 @@ import { matchesMembershipOwner } from '../backend/lib/live/membership-policy.mj
 import { createBudget } from '../backend/lib/work-budget.mjs';
 import { readTitles } from '../backend/lib/readings.mjs';
 import { createCastCheck } from '../backend/lib/live/cast-check.mjs';
+import { backfillLinks } from '../backend/lib/backfill-links.mjs';
+import { backfillOperator } from '../backend/lib/backfill-operator.mjs';
 import { createCommunity } from '../backend/lib/community.mjs';
 
 let n = 0;
@@ -187,5 +189,18 @@ await test('팬클럽 갱신 순서: 확인된 팀 중 가장 오래 묵은 팀�
   const rows = [{ id: '어제', rank: 0, age: 20 }, { id: '없음', rank: 1, age: Infinity }, { id: '2주', rank: 0, age: 340 }, { id: '처음', rank: 0, age: Infinity }];
   assert.deepEqual(rows.sort(order).map((r) => r.id), ['처음', '2주', '어제', '없음']);
   assert.match(src, /due\.push\(\{[^}]*, age \}\)/, '규칙 변경을 나이로 바꿔 넣지 않는다');
+});
+await test('공식 채널 보강: 시간 예산 안에서 멈추고, 한 만큼 남겨 다음에 이어 간다. 접속 실패는 「없음」으로 적지 않는다', async () => {
+  const real = globalThis.fetch; const calls = [];
+  try {
+    globalThis.fetch = async (u, o) => { assert.ok(o.signal, '요청 제한 시간'); calls.push(u); return { ok: true, status: 200, json: async () => ({ relations: [] }) }; };
+    const list = Array.from({ length: 6 }, (_, i) => ({ name: 'A' + i, mbid: 'm' + i }));
+    const one = await backfillLinks(list, { budgetMs: 2000 }); assert.equal(one.stopped, true);
+    const done = list.filter((a) => a.linksCheckedAt).length; assert.ok(done >= 1 && done < 6);
+    const before = calls.length; await backfillLinks(list, { budgetMs: 1 }); assert.ok(calls.slice(before).every((u) => !u.includes('/m0?')), '이미 확인한 팀은 다시 부르지 않는다');
+    globalThis.fetch = async () => { throw Error('down'); };
+    const bad = [{ name: 'X' }]; await backfillLinks(bad, { budgetMs: 100 }); assert.equal(bad[0].linksCheckedAt, undefined);
+    const op = [{ name: 'Y' }]; await backfillOperator(op, { budgetMs: 100 }); assert.equal(op[0].operatorCheckedAt, undefined);
+  } finally { globalThis.fetch = real; }
 });
 console.log(`\n${n} passed`);
