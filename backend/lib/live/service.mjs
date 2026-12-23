@@ -2073,11 +2073,17 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
     const imgInflight = new Map();
     const thumbs = createThumbs({ fetcher: artworkFetcher });
     let imgCacheBytes = 0;
+    /* 현재 로스터의 확인된 공식 사진 주소만. 사진을 줄이는 쪽(Vercel 함수)도 이 목록으로 허용 여부를 정한다 */
+    const officialPhotoUrls = async () => new Set((await roster().catch(()=>[])).flatMap(a => { const p=currentPortrait(a);if(p?.method!=='official-profile'||!p.imageUrl)return [];try{return [new URL(p.imageUrl).href];}catch{return [];} }));
+    app.get('/api/live/photo-sources', async (_req, res) => {
+      await portraits.ready().catch(() => {});
+      res.set('Cache-Control', 'public, max-age=60').json({ urls: [...await officialPhotoUrls()] });
+    });
     app.get('/api/live/img', async (req, res) => {
       let u;
       await Promise.all([eventPosters.ready(), festSites.ready(), portraits.ready()]).catch(() => {});
       // Only current, roster-owned official-profile URLs. Never grant host-wide trust.
-      const officialImages = new Set((await roster().catch(()=>[])).flatMap(a => { const p=currentPortrait(a);if(p?.method!=='official-profile'||!p.imageUrl)return [];try{return [new URL(p.imageUrl).href];}catch{return [];} }));
+      const officialImages = await officialPhotoUrls();
       const trustedImage = href => isKnownPoster(href) || officialImages.has(href);
       try { u = validateArtworkUrl(String(req.query.u || ''), { trusted: trustedImage }); } catch (e) { return res.status(e.status || 400).end(); }
       const key = u.href;
