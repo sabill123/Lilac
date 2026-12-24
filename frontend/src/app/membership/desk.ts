@@ -24,6 +24,13 @@ export function provenance(g: Guide) {
   const src = sourceLinks(g.sources || []);
   return `<div class="me-prov">${g.ovsNote ? `<p class="me-ovs" data-ovs="${esc(g.overseas || 'unknown')}">${tr(g.ovsNote)}</p>` : ''}<p class="me-how">${stamp(g)} · ${how}</p>${unk}${src ? `<p class="me-srcs"><b>${l('공식 출처', '公式の出典')}</b>${src}</p>` : ''}</div>`;
 }
+const REPORT = { match: ['공식 안내와 일치', '公式案内と一致'], part: ['일부만 공식 확인', '一部のみ公式で確認'], open: ['공식 확인 안 됨', '公式未確認'] } as const;
+/* 티켓 신청 조건(공식)과 이용자 제보를 나눠 보여 준다 */
+export function ticketNotes(g: Guide) {
+  const t = g.tickets, r = g.reports || [];
+  return (t ? `<section class="me-tk"><h3>${l('해외 거주자 티켓 신청', '海外在住者のチケット申込')}</h3><ul>${t.items.map((x) => `<li>${tr(x)}</li>`).join('')}</ul><p class="me-srcs"><b>${t.checked.replaceAll('-', '.')} ${l('공식 페이지에서 확인', '公式ページで確認')}</b>${sourceLinks(t.sources)}</p></section>` : '')
+    + (r.length ? `<section class="me-tk me-rep"><h3>${l('이용자 제보', '利用者からの情報')}</h3><ul>${r.map((x) => `<li><b>${l(REPORT[x.state][0], REPORT[x.state][1])}</b>${tr(x.text)}<small>${x.at.replaceAll('-', '.')} · ${out(x.url, l('디시인사이드 댓글', 'DCInsideのコメント'))}</small></li>`).join('')}</ul></section>` : '');
+}
 export function sourceLinks(list: string[]) {
   const seen = new Set<string>();
   return list.filter((u) => { const k = u.split('#')[0]; if (!host(u) || !/^https:/.test(u) || seen.has(k)) return false; seen.add(k); return true; }).slice(0, 6).map((u) => out(u, sourceLabel(u))).join('');

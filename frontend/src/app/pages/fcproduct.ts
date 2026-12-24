@@ -1,5 +1,5 @@
 import {guide,absent,caveat, mainIndex} from '../membership/guides';
-import {cover,matchGuide,sideNoRefund,region,receipt,guideBody,provenance,sourceLinks} from '../membership/desk';
+import {cover,matchGuide,sideNoRefund,region,receipt,guideBody,provenance,ticketNotes,sourceLinks} from '../membership/desk';
 import {ticketNow, ticketTimeReady} from '../ui';
 import {related} from '../pilot/common';
 import {renewal} from '../pilot/agenda';
@@ -299,7 +299,7 @@ export async function renderFanclubProduct(root: HTMLElement, alive: () => boole
     root.querySelector('#pdpPrice')!.textContent = current?'':o ? (o.free ? L.free : amtText(o.amt)) : L.seePage;
     if(g&&current&&plans){
       root.querySelector('#meReceipt')!.innerHTML=receipt(g,current,side);
-      root.querySelector('#meSteps')!.innerHTML=guideBody(g,side,current)+provenance(g);
+      root.querySelector('#meSteps')!.innerHTML=guideBody(g,side,current)+ticketNotes(g)+provenance(g);
       root.querySelector('#meAll')!.innerHTML=plans.map(x=>`<article><h3>${esc(x.title[+ja])} · ${esc(x.price)}</h3>${receipt(g,x,side)}</article>`).join('');
       root.querySelector('#meRegion')!.textContent=side==='ovs'?(ja?'登録画面で居住国を選択できる場合のみ。':'등록 화면에서 거주국을 선택할 수 있어야 합니다. ')+(sideNoRefund(artistId)?(ja?'居住区分を間違えて入会すると退会しないと変更できず、返金もされません。':'거주 구분을 잘못 골라 가입하면 탈퇴해야 바꿀 수 있고 환불되지 않습니다.'):(ja?'居住区分は決済前に必ずご確認ください。':'거주 구분은 결제 전에 꼭 다시 확인하세요.')):g&&!g.ovs&&g.overseas==='yes'?(ja?'確認した公式案内に、居住地別の会費は記載されていませんでした。海外からの入会条件は下の公式記載と、各公演の先行条件をご確認ください。':'확인한 공식 안내에는 거주지별 회비가 따로 적혀 있지 않았습니다. 해외 가입 조건은 아래 공식 안내를, 선행 조건은 공연별 공지를 확인하세요.'):(ja?'日本向けの案内です。本人名義で登録し、チケットの条件は各公演で確認してください。':'일본 거주 기준 안내입니다. 본인 명의로 등록하고 선행 조건은 공연별로 확인하세요.');
     }
