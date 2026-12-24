@@ -178,7 +178,7 @@ export function collapseLead(t, performer = null) {
 }
 const STOP = new Set(['live', 'tour', 'japan', 'korea', 'seoul', 'tokyo', 'osaka', 'concert', 'fanmeeting', 'fan', 'meeting', 'show', 'world', 'asia', 'arena', 'hall', 'zepp', 'special', 'official', 'edition', 'anniversary', 'album', 'project', 'ライブ', 'ツアー', 'コンサート', 'ファンミーティング', '콘서트', '팬미팅', '내한공연']);
 const tokensOf = (t) => new Set(halfwidth(String(t || '')).toLowerCase().split(/[^a-z0-9\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7a3]+/).filter((x) => x.length >= 4 && !STOP.has(x) && !/^\d+$/.test(x)));
-const venueKey = (v) => halfwidth(String(v || '')).toLowerCase().replace(/[\s()（）・·.\-_/'’‘]/g, '');
+const venueKey = (v) => halfwidth(String(v || '')).toLowerCase().replace(/[(（][^)）]*[)）]\s*$/, '').replace(/[\s()（）・·.\-‐‑–—_/'’‘]/g, '');
 function attach(g, it) {
   (g.alsoAt ||= []).push({ provider: it.provider, providerLabel: it.providerLabel, url: it.url, status: it.status || null });
   if (!g.poster && it.poster) g.poster = it.poster;
@@ -203,6 +203,25 @@ export function mergeVendors(items) {
     if (!g) { if (k) byKey.set(k, it); if (pk && !byPlace.has(pk)) byPlace.set(pk, it); out.push(it); continue; }
     if (g.provider === it.provider) { out.push(it); continue; }
     attach(g, it);
+  }
+  return out;
+}
+
+/* 이미 투어로 묶인 줄: 같은 팀이 같은 기간·같은 첫 공연장이면 예매처만 다른 같은 투어다. 살 수 있는 쪽을 대표로 둔다 */
+export function mergeTours(rows) {
+  const RANK = { onsale: 0, upcoming: 1, unknown: 2, soldout: 3, closed: 4 }, seen = new Map(), out = [];
+  for (const it of rows) {
+    const who = it.artistId || titleKey(it.performer || it.title);
+    const k = it.startDate && it.venue && who ? [who, it.direction || '', it.startDate, it.endDate || '', venueKey(it.venue)].join('|') : null;
+    const i = k ? seen.get(k) : undefined;
+    if (i === undefined) { if (k) seen.set(k, out.length); out.push(it); continue; }
+    const g = out[i];
+    /* 같은 예매처의 다른 줄, 또는 이름을 서로 품지 않는 두 공연(낮 공연·팬미팅)은 그대로 둔다 */
+    const a = titleKey(g.title), b = titleKey(it.title);
+    if (g.provider === it.provider || (g.alsoAt || []).some((x) => x.provider === it.provider) || !(a.includes(b) || b.includes(a))) { out.push(it); continue; }
+    const better = (RANK[it.status] ?? 2) < (RANK[g.status] ?? 2);
+    const main = better ? { ...it, alsoAt: [...(it.alsoAt || []), ...(g.alsoAt || [])] } : { ...g, alsoAt: [...(g.alsoAt || [])] }, sub = better ? g : it;
+    attach(main, sub); out[i] = main;
   }
   return out;
 }

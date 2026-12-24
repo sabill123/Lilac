@@ -274,6 +274,8 @@ export function nameInTitle(title, name) {
   const n = halfwidth(String(name || '')).toLowerCase().trim();
   if (n.length < 2) return false;
   if (!/[a-z0-9]/.test(n) || /[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7a3]/.test(n)) return t.replace(/[\s・·.]/g, '').includes(n.replace(/[\s・·.]/g, ''));
+  /* D.O.처럼 점으로 끊은 두 글자 이름은 점이 있을 때만 같은 이름이다(Just DO JAZZ 아님) */
+  if (/^[a-z0-9]\.\s?[a-z0-9]\.?$/.test(n)) return new RegExp(`(^|[^a-z0-9])${n[0]}\\.\\s?${n.replace(/[^a-z0-9]/g, '')[1]}([^a-z0-9]|$)`).test(t);
   const pat = n.split(/[\s.·・]+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s.·・]*');
   return new RegExp(`(^|[^a-z0-9])${pat}([^a-z0-9]|$)`).test(t);
 }

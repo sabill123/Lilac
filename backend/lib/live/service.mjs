@@ -26,20 +26,23 @@ import { fetchKrConcerts, fetchKrTicketOpens } from './tickets-kr.mjs';
 import { fetchJpConcerts, searchJpConcerts } from './tickets-jp.mjs';
 import { searchGoods, STORES, tidyOffer, aladinReleaseDate } from './goods.mjs';
 import { createGoodsRefresher, suggestQuery, GOODS_SEEDS_FALLBACK } from './goods-refresh.mjs';
-import { carryFailed } from './vendors-extra.mjs';
+import { carryFailed, mergeTours } from './vendors-extra.mjs';
+import { eventTitle } from './event-title.mjs';
 import { newsFeed, looksLikeDomain, publisherName, NEWS_TOPIC_QUERIES, NEWS_CONTEXT, artistQueryBatches, rotate } from './news.mjs';
-import { deezerArtist, wikiSummary, classifyOrigin, performerCandidates, koreanNamesFor, japaneseNamesFor, checkAppleIdentity, koreanNameFits } from './artist-info.mjs';
+import { deezerArtist, wikiSummary, classifyOrigin, performerCandidates, koreanNamesFor, japaneseNamesFor, checkAppleIdentity, koreanNameFits, soundsSame } from './artist-info.mjs';
 import { todayKst } from './http.mjs';
 import { fanclubFor, searchFanclub, fanclubFacts, fanclubSales, discoverFanclub, searchEngine } from './fanclub.mjs';
 import { siteKey } from './fc-evidence.mjs';
 import { mergeRounds } from './fc-rounds.mjs';
+import { scopeRound } from './round-scope.mjs';
 import { createCastCheck } from './cast-check.mjs';
 import { eventPoster, ogImage, repairJoinedOrigin, posterNeedsCheck, POSTER_RECHECK_MS } from './posters.mjs';
 import { createRefreshQueue, recheckDue, artistPhoto, artistFallbackImage, posterMissingReason } from './media-refresh.mjs';
-import { krFestivals, eplusFestivals, jpFestivals, groupFestivals, melonLineup, eplusLineup, melonNation, melonArtistResults, melonExactMatches, melonAgency, nameSearchNation, eplusOfficialSite, findFestivalSite } from './festivals.mjs';
+import { krFestivals, mergeSameFestival, festivalTitle, officialSiteOk, officialHosts, isPerformerName, eplusFestivals, jpFestivals, groupFestivals, melonLineup, eplusLineup, melonNation, melonArtistResults, melonExactMatches, melonAgency, nameSearchNation, eplusOfficialSite, findFestivalSite } from './festivals.mjs';
 import { fetchText, fetchJson, halfwidth, nameInTitle, unescapeHtml } from './http.mjs';
 import { concertDetail, PROVIDER_GUIDE, allowedDetailUrl } from './detail.mjs';
 import { createDisplayNameResolver, DISPLAY_NAME_MAX_IDS } from './display-names.mjs';
+import { collectAliases, nameScore, aliasNorm, ALIAS_RULE } from './search-aliases.mjs';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { stat as fsStat } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
@@ -53,14 +56,18 @@ const FC_FACTS_RULE=3;
 const FC_FRESH_MS = 24 * HOUR;
 /* 사람이 공식 화면에서 확인한 가입 주소(가입 가이드와 같은 자료). 검색이 막혀도 여기서 바로 다시 읽는다 */
 const GUIDE_ENTRY = (() => { try { return Object.fromEntries(Object.entries(JSON.parse(readFileSync(new URL('../../../frontend/src/app/membership/more.json', import.meta.url), 'utf8')).guides).map(([id, g]) => [id, g.entry])); } catch (e) { console.warn('[live] 가입 가이드 주소를 읽지 못했습니다:', e?.message || e); return {}; } })();
+/* 가입 가이드가 있는 팀은 차트에 오른 적이 없어도 명단에 있어야 검색·목록·공연에서 찾을 수 있다(즛토마요). 이름은 가이드 원본에서 만든다 */
+const GUIDE_ROWS = (() => { try { return Object.entries(JSON.parse(readFileSync(new URL('../../../frontend/src/app/membership/more.json', import.meta.url), 'utf8')).guides).map(([id, g]) => { const m = String(g.name || '').match(/^(.*?)\s*[(（]([^)）]+)[)）]\s*$/); return { id, name: m ? m[1] : g.name, nameOriginal: m ? m[1] : g.name, aliases: m ? [m[2]] : [], searchTerm: m && /[A-Za-z]/.test(m[2]) ? m[2] : undefined, country: g.origin || 'jp', official: g.entry, chartHits: 0, guideOnly: true }; }).filter((x) => x.name); } catch { return []; } })();
 const JP_GENRE = /^(j-pop|j-rock|アニメ|anime|歌謡曲|演歌|enka|일본 만화 영화|ボーカロイド|vocaloid)/i;
 /* 목록에서 「내 조건으로 가입 가능」을 판정할 때 쓰는 근거만 보낸다(적혀 있을 때만 true) */
 const fitVerdict = (v) => { const out = Object.fromEntries(['overseasCard', 'debitNg', 'phoneJp', 'shipOverseasNo'].filter((k) => v?.[k] === true).map((k) => [k, true])); return Object.keys(out).length ? out : null; };
+/* 공식 화면에서 복사된 부수 글자(国⽴代々⽊)를 보통 한자로. 지도 검색이 되지 않는 글자다 */
+const plainKanji = (s) => (s ? String(s).replace(/[\u2e80-\u2fdf\uf900-\ufaff]/g, (c) => c.normalize('NFKC')) : s);
 const norm = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/[\s.・·'’"“”!?&＆_-]/g, '');
 
 /* 갱신 순서: 팬클럽이 확인된 팀 먼저, 그 안에서는 마지막으로 읽은 지 오래된 순. 규칙이 바뀐 것만으로 순서를 앞당기면 어제 읽은 팀이 2주 묵은 팀과 섞인다 */
 export const fcDueOrder = (x, y) => x.rank - y.rank || (y.age === x.age ? 0 : y.age - x.age);
-export function createLiveService({ dbDir, readJson, writeJson = null, rosterLock = null, getCharts, assistanceCollector = collectAssistance, portraitCollector = collectOfficialPortrait, artistPhotoLookup = deezerArtist, displayNameCollectors = { ko: koreanNamesFor, ja: japaneseNamesFor }, displayNameWaitMs = 4000, artworkFetcher = fetchArtwork, readCatalog = null }) {
+export function createLiveService({ dbDir, readJson, writeJson = null, rosterLock = null, getCharts, guideRows = GUIDE_ROWS, assistanceCollector = collectAssistance, portraitCollector = collectOfficialPortrait, artistPhotoLookup = deezerArtist, displayNameCollectors = { ko: koreanNamesFor, ja: japaneseNamesFor }, displayNameWaitMs = 4000, artworkFetcher = fetchArtwork, readCatalog = null }) {
   /* 카탈로그(약 20MB)를 요청마다 다시 읽지 않는다: 서버가 준 readCatalog(파일이 바뀔 때만 다시 읽음)를 쓰고,
      없으면 같은 규칙(mtime)으로 한 번만 읽어 둔다. 동시에 들어온 요청은 같은 읽기를 기다린다. */
   let catalogMemo = { mtime: -1, data: null, p: null };
@@ -169,6 +176,7 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
   }
   const koNames = new KV('ko-names');
   const jaNames = new KV('ja-names');
+  const searchNames = new KV('search-names');
   const fcClicks = new KV('fc-referrals');
   const fcSearch = new KV('fc-search');
   const appleCheck = new KV('apple-check');
@@ -308,9 +316,12 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
   let rosterAt = 0;
   async function roster() {
     if (rosterCache && Date.now() - rosterAt < 5 * MIN) return rosterCache;
-    const raw = (await readJson('artists', [])) || [];
+    const stored = (await readJson('artists', [])) || [];
     await koNames.ready();
     await jaNames.ready();
+    await searchNames.ready();
+    const known = new Set(stored.flatMap((a) => [a.id, ...[a.name, a.nameOriginal, a.nameJa].filter(Boolean).map((n) => `name:${norm(n)}`)]));
+    const raw = [...stored, ...guideRows.filter((g) => !known.has(g.id) && !known.has(`name:${norm(g.name)}`))];
     const seen = new Set();
     const out = [];
     /* 같은 아티스트가 이름만 달리 여러 번 들어 있다(米津玄師 / 요네즈 켄시). 하나로 합친다.
@@ -382,7 +393,7 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
       /* 일본 아티스트인데 대표 이름이 한글로만 들어온 행(요루시카): 원어(ヨルシカ)를 대표로, 한글은 부제로 — 다른 일본 아티스트와 같은 표기 규칙 */
       const hangulOnly = /[가-힣]/.test(a.name || '') && !/[A-Za-z぀-ヿ一-龯]/.test(a.name || '');
       const display = origin === 'jp' && hangulOnly && jaName && !/[가-힣]/.test(jaName) ? jaName : a.name;
-      out.push({ ...a, name: display, origin, names: jaName && !names.includes(jaName) ? [...names, jaName] : names, nameJa: jaName, nameKo: ko[0] || (/[가-힣]/.test(a.name) ? a.name : null) });
+      out.push({ ...a, name: display, origin, names: jaName && !names.includes(jaName) ? [...names, jaName] : names, nameJa: jaName, nameKo: ko[0] || (/[가-힣]/.test(a.name) ? a.name : null), searchNames: searchNames.get(a.id)?.names || [] });
     }
     rosterCache = out;
     rosterAt = Date.now();
@@ -429,11 +440,13 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
   }
 
   /* 공연 목록에 출연자·출신국·아티스트 id를 붙인다 (캐시된 판정만 즉시 반영, 나머지는 큐에 넣는다) */
+  /* 원문에서 두 번 바뀐 HTML 기호(&amp;amp;)가 제목에 그대로 남는 곳이 있다. 저장본도 내보낼 때 푼다 */
+  const plainTitle = (x) => (!x || !(/&[#a-z0-9]+;/i.test(x.title || '') || (x.openSchedule || []).some((o) => /&[#a-z0-9]+;/i.test(o?.label || ''))) ? x : { ...x, title: unescapeHtml(x.title), ...(x.openSchedule ? { openSchedule: x.openSchedule.map((o) => (o?.label ? { ...o, label: unescapeHtml(o.label) } : o)) } : {}) });
   async function annotate(items, { classify = true, limitQueue = 200, priority = false } = {}) {
     await origins.ready();
     await photos.ready();
     await namePhotos.ready();
-    items = items.filter((x) => x.kind !== 'other');
+    items = items.filter((x) => x.kind !== 'other').map(plainTitle);
     const list = await roster();
     let queuedNow = 0;
     const out = items.map((it) => {
@@ -482,7 +495,8 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
   }
 
   /* 표시용 한국어 이름 */
-  function withKo(it) {
+  function withKo(raw) {
+    const it = plainTitle(raw);
     const a = it.artistId && rosterCache ? rosterCache.find((x) => x.id === it.artistId) : null;
     const ko = a?.nameKo && a.nameKo !== it.performer ? { ...it, performerKo: a.nameKo } : it;
     const ep = eventPosterOf(ko);
@@ -654,7 +668,7 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
       parts.push(...tours);
       meta.push({ key: 'fanclub', label: '팬클럽 선행·전용', total: tours.length, shown: tours.length });
     }
-    const grouped = [...groupTours(parts.filter((x) => x.provider !== 'fanclub')), ...parts.filter((x) => x.provider === 'fanclub')];
+    const grouped = [...mergeTours(groupTours(parts.filter((x) => x.provider !== 'fanclub'))), ...parts.filter((x) => x.provider === 'fanclub')];
     grouped.sort((a, b) => (a.startDate || '9999').localeCompare(b.startDate || '9999'));
     return { items: grouped.map(withKo), groups: meta, classifying: queue.length, fetchedAt: new Date().toISOString() };
   }
@@ -953,6 +967,26 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
     rosterCache = null;
   }
 
+  /* 검색용 다른 이름: 새로 들어온 팀과 30일 지난 팀만 다시 모은다. 확인하지 못한 팀은 다음 차례에 */
+  let aliasRun = null;
+  const fillSearchNames = (opt) => (aliasRun ||= collectSearchNames(opt).finally(() => { aliasRun = null; }));
+  async function collectSearchNames({ max = 160 } = {}) {
+    await searchNames.ready();
+    const now = Date.now();
+    const todo = (await roster()).filter((a) => { const r = searchNames.get(a.id); return !r || r.rule !== ALIAS_RULE || now - r.at > (r.names.length ? 30 : 7) * 24 * HOUR; }).slice(0, max);
+    /* 명단에는 없지만 공연이 잡혀 있는 출연자(SEVENTEEN·Stray Kids)도 세븐틴·スキズ로 찾을 수 있게 */
+    const list = await roster(), stale = (id) => { const r = searchNames.get(id); return !r || r.rule !== ALIAS_RULE || now - r.at > (r.names.length ? 30 : 7) * 24 * HOUR; };
+    const pools = await Promise.all([src.krVisiting(), src.jpKpop(), src.krDomestic()].map((p) => Promise.resolve(p).catch(() => null)));
+    const extra = new Map();
+    for (const c of upcomingOnly(pools.flatMap((p) => p?.items || []))) for (const n of performerCandidates(c.title).slice(0, 2)) { const id = `name:${aliasNorm(n)}`; if (n.length <= 40 && !rosterMatch(list, n) && stale(id)) extra.set(id, { id, name: n, nameOriginal: n }); }
+    for (const batch of [todo, [...extra.values()].slice(0, 120)]) {
+      if (!batch.length) continue;
+      for (const [id, v] of await collectAliases(batch, { fetchJson })) searchNames.set(id, { ...v, ...(id.startsWith('name:') ? { name: extra.get(id)?.name } : {}), rule: ALIAS_RULE, at: now });
+    }
+    rosterCache = null;
+    return todo.length + extra.size;
+  }
+
   async function fillKoNames() {
     await koNames.ready();
     const list = await roster();
@@ -1146,7 +1180,7 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
     const { ordered: rows, popularity, meta } = await rankedEditionArtists(edition);
     await Promise.all([photos.ready(), portraits.ready()]);
     refreshPortraitsFor(rows); refreshPhotosFor(rows);
-    const items = await Promise.all(rows.map(async (a) => ({ ...(await publicArtist(a)), popularity: popularity(a.id) })));
+    const items = await Promise.all(rows.map(async (a) => ({ ...(await publicArtist(a)), searchNames: a.searchNames, popularity: popularity(a.id) })));
     const { top, ...ranking } = homeRankingSummary({ meta, ordered: rows, popularity });
     void top;
     return { items, ranking: { ...ranking, formula: meta.formula } };
@@ -1272,9 +1306,11 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
     await origins.ready();
     const list = await roster();
     let queuedNames = 0;
-    const items = (r.items || []).map((f) => {
+    const officialOf_ = (f) => festSites.get(f.id)?.url || f.links.map((l) => festLineups.get(l.url)?.official).find(Boolean) || null;
+    const hosts = officialHosts((r.items || []).map((f) => ({ title: f.title, url: officialOf_(f) })));
+    const items = mergeSameFestival((r.items || []).map((f) => ({ ...f, title: festivalTitle(f.title) }))).map((f) => {
       const seenN = new Set();
-      const entries = f.links.flatMap((l) => (festLineups.get(l.url)?.names || []).map((e) => (typeof e === 'string' ? { name: e } : e))).filter((e) => e?.name && !seenN.has(e.name) && seenN.add(e.name));
+      const entries = f.links.flatMap((l) => (festLineups.get(l.url)?.names || []).map((e) => (typeof e === 'string' ? { name: e } : e)).map((e) => (e?.name ? { ...e, name: unescapeHtml(e.name) } : e))).filter((e) => isPerformerName(e?.name) && !seenN.has(e.name) && seenN.add(e.name));
       const lineup = entries.map(({ name: n, melonId }) => {
         const a = rosterMatch(list, n);
         const mn = melonId ? melonNations.get(melonId)?.nation : null;
@@ -1289,10 +1325,11 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
       });
       /* 예매처 이미지가 없으면 공식 사이트의 대표 이미지(og:image) */
       let poster = f.poster, posterKind = f.posterKind;
-      const site = festSites.get(f.id);
+      const site = officialSiteOk(festSites.get(f.id)?.url, hosts) ? festSites.get(f.id) : null;
+      const official = f.links.map((l) => festLineups.get(l.url)?.official).find((u) => u && officialSiteOk(u, hosts)) || null;
       if (!poster && site?.image) { poster = site.image; posterKind = 'official'; }
       if (!poster) {
-        const off = f.links.map((l) => festLineups.get(l.url)?.official).find(Boolean);
+        const off = official;
         const ep = off ? eventPosters.get(off) : null;
         if (ep?.img && !/webclip|no_thumb|daitai|noimage/i.test(ep.img)) { poster = ep.img; posterKind = 'official'; }
         else if (off && (!ep || Date.now() - ep.at > 24 * HOUR) && !posterQueue.includes(off)) { posterQueue.push(off); officialUrls.add(off); pumpPosters().catch(() => {}); }
@@ -1310,7 +1347,7 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
         /* 사진이 아직 없으면 앞쪽 출연자 셋의 사진을 찾아 둔다(다음 응답부터 반영). '없음' 판정도 TTL이 지나면 다시 */
         if (!poster) for (const x of lineup.slice(0, 3)) if (!x.artistId && namePhotoDue(namePhotos.get(norm(x.name))) && !photoQueue.includes(x.name) && /[A-Za-z぀-ヿ一-龯]/.test(x.name)) photoQueue.push(x.name);
       }
-      return withKo({ ...f, poster, posterKind, posterImageKind, officialSite: site?.url || f.links.map((l) => festLineups.get(l.url)?.official).find(Boolean) || null, lineup, lineupJp: lineup.filter((x) => x.origin === 'jp').length, lineupKr: lineup.filter((x) => x.origin === 'kr').length });
+      return withKo({ ...f, poster, posterKind, posterImageKind, officialSite: site?.url || official, lineup, lineupJp: lineup.filter((x) => x.origin === 'jp').length, lineupKr: lineup.filter((x) => x.origin === 'kr').length });
     }).map(f=>({...f,...eventGeography(f)})).filter(f=>['KR','JP'].includes(f.country)&&(!country||f.country===country));
     if (queue.length) pump().catch(() => {});
     if (photoQueue.length) pumpPhotos().catch(() => {});
@@ -1373,20 +1410,28 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
     if (!query) return { artists: [], concerts: [], releases: [] };
     const k = norm(query);
     const list = await roster();
-    const artistHits = list.filter((a) => a.names.some((n) => norm(n).includes(k) || (k.length >= 3 && k.includes(norm(n)) && norm(n).length >= 3)));
+    const scored = list.map((a) => ({ a, s: nameScore(query, a.names, a.searchNames) })).filter((x) => x.s);
+    const top = Math.max(0, ...scored.map((x) => x.s));
+    /* 이름이 그대로 맞는 팀이 있으면 글자 일부만 겹치는 팀은 섞지 않는다 */
+    let artistHits = scored.filter((x) => (top >= 5 ? x.s >= 4 : true)).sort((x, y) => y.s - x.s).map((x) => x.a);
+    /* 소리 나는 대로 적은 한글(스노우맨 ↔ Snow Man): 다른 단서가 전혀 없을 때만, 소리가 맞는 팀 */
+    if (!artistHits.length && /^[가-힣\s]+$/.test(query) && k.length >= 3) artistHits = list.filter((a) => { const latin = [...new Set([a.name, a.nameOriginal, ...a.names, ...a.searchNames.slice(0, 6)])].filter((n) => /^[\x20-\x7e]+$/.test(n || '') && norm(n).length >= 4); return latin.some((n) => soundsSame(query, n)); }).slice(0, 3);
+    /* 명단 밖 출연자: 다른 이름이 그대로 맞을 때만 그 이름으로 공연을 찾는다 */
+    const performers = artistHits.length ? [] : [...(searchNames.map || new Map())].filter(([id, v]) => id.startsWith('name:') && v.name && v.names.length && nameScore(query, [v.name], v.names) >= 5).map(([, v]) => v.name).slice(0, 3);
+    const hitIds = new Set(artistHits.flatMap((a) => [a.id, ...(a.mergedIds || [])]));
     const pools = await Promise.all([src.krVisiting(), src.jpKpop(), src.krDomestic()]);
     let shows = [];
     for (const p of pools) shows.push(...(p.items || []));
-    shows = upcomingOnly(shows).filter((x) => nameInTitle(x.title, query) || artistHits.some((a) => a.names.some((n) => nameInTitle(x.title, n))));
+    shows = upcomingOnly(shows).filter((x) => nameInTitle(x.title, query) || (x.artistId && hitIds.has(x.artistId)) || performers.some((n) => nameInTitle(x.title, n)) || artistHits.some((a) => a.names.some((n) => nameInTitle(x.title, n))));
     shows = await annotate(shows, { classify: false });
     const seen = new Set();
     shows = groupTours(shows.filter((x) => (seen.has(x.id) ? false : seen.add(x.id)))).sort((a, b) => (a.startDate || '9999').localeCompare(b.startDate || '9999')).slice(0, 30);
     const raw = (await readJson('releases', [])) || [];
     const rows = Array.isArray(raw) ? raw : raw.releases || [];
-    const rel = rows.filter((r) => [r.title, r.titleKo, r.artist, r.artistKo].some((x) => norm(x).includes(k)))
+    const rel = rows.filter((r) => (r.artistId && hitIds.has(r.artistId)) || (k.length > 1 && [r.title, r.titleKo, r.artist, r.artistKo].some((x) => norm(x).includes(k))))
       .sort((a, b) => String(b.releaseDate).localeCompare(String(a.releaseDate))).slice(0, 12)
       .map((r) => ({ id: r.id, tier: r.tier, artist: r.artist, artistKo: r.artistKo, artistId: r.artistId, title: r.title, releaseDate: r.releaseDate, artwork: r.artwork || null, country: r.country }));
-    return { q: query, artists: await Promise.all(artistHits.slice(0, 12).map(publicArtist)), concerts: shows, releases: rel };
+    return { q: query, artists: await Promise.all(artistHits.slice(0, 12).map(publicArtist)), performers, concerts: shows, releases: rel };
   }
 
   /* ---------- 공연 상세: 예매처 상품 페이지 + 그 아티스트의 공식 팬클럽 ---------- */
@@ -1683,10 +1728,10 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
         const sorted = [...shows].sort((x, y) => x.date.localeCompare(y.date)).filter((x, i, arr) => arr.findIndex((y) => y.date === x.date && vkey(y.venue) === vkey(x.venue)) === i);
         const venues = uniqVenues(sorted);
         return {
-          provider: 'fanclub', title: deco(page.title) || page.title, performer: a.name, artistId: a.id, origin: a.origin, originSource: 'roster',
-          venue: venues[0] || null, venueCount: venues.length, city: null, country: dir === 'kr-visiting' ? 'KR' : 'JP',
+          provider: 'fanclub', title: eventTitle(unescapeHtml(deco(page.title) || page.title), { artist: a.name, club: club.name || '' }), performer: a.name, artistId: a.id, origin: a.origin, originSource: 'roster',
+          venue: plainKanji(venues[0]) || null, venueCount: venues.length, city: null, country: dir === 'kr-visiting' ? 'KR' : 'JP',
           startDate: sorted[0]?.date || null, endDate: sorted[sorted.length - 1]?.date || null,
-          shows: sorted.slice(0, 60).map((x) => ({ date: x.date, endDate: x.date, venue: x.venue, city: null, url: page.url })),
+          shows: sorted.slice(0, 60).map((x) => ({ date: x.date, endDate: x.date, venue: plainKanji(x.venue), city: null, url: page.url })),
           showCount: sorted.length || null, poster, posterKind: 'artist', posterImageKind, url: page.url, kind: 'concert',
           direction: dir, fanclub: club, fetchedAt: page.checkedAt,
         };
@@ -1698,7 +1743,7 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
         const opens = Date.parse(w.start) > now;
         const label = cleanLabel(w.label);
         const item = {
-          ...base,
+          ...scopeRound(base, label),
           id: `fc:${createHash('sha1').update(`${a.id}|${w.start}|${w.end}|${w.trade ? 't' : ''}|${label}|${page.url}|${w.condition||''}`).digest('hex').slice(0, 12)}`,
           ticketOpenAt: opens ? w.start : null, ticketOpenLabel: label, closesAt: w.end,
           openSchedule: [{ at: w.start, endAt: w.end, label }],
@@ -1766,7 +1811,7 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
     }
     windows.push(...mergeRounds(windows.splice(0)));
     windows.sort((x, y) => String(x.saleSortAt).localeCompare(String(y.saleSortAt)));
-    return { windows, tours: toursDedup, trades };
+    return { windows: windows.map(plainTitle), tours: toursDedup.map(plainTitle), trades: trades.map(plainTitle) };
   }
 
   async function fanclubFeed({ edition = 'kr' } = {}) {
@@ -1802,7 +1847,7 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
         const ph = photos.get(a.id);
         const latinOf = (x) => x && /[A-Za-z]/.test(x) && !/[가-힣]/.test(x);
         const base = { artistId: a.id, artist: a.name, /* 별칭은 그룹 이름이 섞여 있어(로제 → BLACKPINK) 쓰지 않는다: 원어 표기 → 위키백과 일본어 제목 → Weverse 샵 이름 */
-        artistLatin: (latinOf(a.nameOriginal) ? a.nameOriginal : null) || (a.nameJa && !/[가-힣]/.test(a.nameJa) ? a.nameJa : null) || (latinOf(fc?.facts?.shopArtist) ? fc.facts.shopArtist : null), artistKo: a.nameKo && a.nameKo !== a.name ? a.nameKo : null, origin: a.origin, photo: ph?.medium || ph?.photo || a.artwork || null, official: officialOf(a) };
+        artistLatin: (latinOf(a.nameOriginal) ? a.nameOriginal : null) || (a.nameJa && !/[가-힣]/.test(a.nameJa) ? a.nameJa : null) || (latinOf(fc?.facts?.shopArtist) ? fc.facts.shopArtist : null), artistKo: a.nameKo && a.nameKo !== a.name ? a.nameKo : null, searchNames: a.searchNames, origin: a.origin, photo: ph?.medium || ph?.photo || a.artwork || null, official: officialOf(a) };
         if (fc?.found) {
           const it = fcItems(a, fc);
           const open = it.windows.filter((w) => !w.isPublic);
@@ -1936,6 +1981,7 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
     { name: 'fanclub-facts', every: 15 * MIN, first: 2 * MIN, run: () => refreshFanclubFacts() },
     { name: 'goods', every: 20 * MIN, first: 3 * MIN, run: () => refreshRecentGoods() },
     { name: 'roster-identity', every: 15 * MIN, first: 60_000, run: () => repairRoster({ max: 8 }) },
+    { name: 'search-names', every: 60 * MIN, first: 90_000, run: () => fillSearchNames({ max: 60 }) },
     { name: 'photos', every: 30 * MIN, first: 5 * MIN, run: () => fillPhotos(40) },
     /* 페스티벌: 6개 예매처 목록 + 라인업·공식 사이트 이미지 보강(사이클당 상한이 있어 매시간 조금씩 채운다) */
     { name: 'festivals', every: 60 * MIN, first: 4 * MIN, run: async () => { await revalidate('festivals', fetchFestivals); return festivals({ edition: 'kr' }).then((r) => ({ count: r.items?.length ?? null })); } },
@@ -1988,6 +2034,8 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
       await tickets({ edition: 'jp' });
       await concerts({ edition: 'kr', scope: 'abroad' });
       await festivals({ edition: 'kr' }).catch(() => {});
+      /* 별칭은 검색에만 쓰인다. 공연·예매 화면을 먼저 데운 뒤에 채운다 */
+      await fillSearchNames().catch(() => {});
       /* 팬클럽 회비·조건은 fanclub-facts 작업이 오래된 팀부터 나눠서 갱신한다 */
     } catch (e) {
       console.warn('[live] warm 실패', e?.message || e);

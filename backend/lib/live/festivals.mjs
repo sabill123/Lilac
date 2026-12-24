@@ -30,7 +30,8 @@ export function festivalKey(title) {
 export function festivalTitle(title) {
   let t = halfwidth(String(title || '')).replace(/&amp;/g, '&').replace(/(〉|>|」)\s*\/[^/]{1,12}$/, '$1');
   for (let i = 0; i < 3; i++) t = t.replace(TICKET_SUFFIX, '');
-  return t.replace(/\[(?:Global|글로벌)\]\s*/i, '').trim();
+  /* 제목 양끝을 감싼 장식(■…■)은 이름이 아니다 */
+  return t.replace(/\[(?:Global|글로벌)\]\s*/i, '').trim().replace(/^([■□●○◯◆◇★☆♪])\s*(.+?)\s*\1$/u, '$2');
 }
 
 /* ---------- e+ 페스티벌 목록 (ticket-item--sub 블록) ---------- */
@@ -144,7 +145,23 @@ export function groupFestivals(items, { today = new Date(Date.now() + 9 * 3600e3
     if (festivalTitle(it.title) === it.title.trim() && festivalTitle(g.links[0].title) !== g.links[0].title.trim()) { g.url = it.url; g.provider = it.provider; }
     if (it.status === 'onsale') g.status = 'onsale';
   }
-  return [...map.values()].sort((a, b) => (a.startDate || '9999').localeCompare(b.startDate || '9999'));
+  return mergeSameFestival([...map.values()]).sort((a, b) => (a.startDate || '9999').localeCompare(b.startDate || '9999'));
+}
+/* 같은 날 같은 곳에서 이름의 앞부분이 같은 줄은 권종(입장권+캠프)·장식(■●)·연도 표기만 다른 같은 행사다. 예매 링크는 모두 남긴다 */
+const festCore = (g) => festivalKey(g.title).normalize('NFKC').replace(/(?:入場券|チケット)?[+＋].*$/, '').replace(/[^\p{L}\p{N}]/gu, '');
+const placeCore = (v) => String(v || '').normalize('NFKC').toLowerCase().replace(/[\s・·.\-_/()]/g, '');
+export function mergeSameFestival(rows) {
+  const out = [];
+  for (const g of rows) {
+    const core = festCore(g), place = placeCore(g.venue);
+    const same = g.startDate && place.length >= 3 && core.length >= 8 ? out.find((o) => { const c = festCore(o); return o.country === g.country && o.startDate === g.startDate && placeCore(o.venue) === place && c.length >= 8 && (c.startsWith(core) || core.startsWith(c)); }) : null;
+    if (!same) { out.push(g); continue; }
+    /* 짧은 이름(권종이 붙지 않은 쪽)을 대표로 */
+    const [main, sub] = g.title.length < same.title.length ? [g, same] : [same, g];
+    const links = [...main.links, ...sub.links.filter((l) => !main.links.some((m) => m.url === l.url))];
+    out[out.indexOf(same)] = { ...main, links, poster: main.poster || sub.poster, posterKind: main.poster ? main.posterKind : sub.posterKind, endDate: [main.endDate, sub.endDate].filter(Boolean).sort().at(-1) || null, status: [main.status, sub.status].includes('onsale') ? 'onsale' : main.status };
+  }
+  return out;
 }
 
 /* 멜론 아티스트 검색 결과 — [{ id, name }] */
@@ -192,7 +209,22 @@ export function eplusOfficialSite(html) {
 }
 
 /* ---------- 공식 사이트 찾기 (예매처에 이미지가 없는 페스티벌) ---------- */
-const NOT_OFFICIAL = /(^|\.)(eplus\.jp|pia\.jp|l-tike\.com|lawson|ticketjam|ticket|twitter\.com|x\.com|instagram\.com|facebook\.com|youtube\.com|tiktok\.com|wikipedia\.org|natalie\.mu|barks\.jp|oricon\.co\.jp|musicvoice|okmusic|billboard-japan|mdpr\.jp|walkerplus|jorudan|note\.com|ameblo\.jp|yahoo|google|bing|line\.me|jalan|rurubu|enjoytokyo|iko-yo|festival-life|fesdb|livefans|setlist|spice|rockinon\.com\/news|creatorsbox|fnmnl|jrocknews|tokyo-np|asahi|yomiuri|nikkei|mainichi|nhk)(\.|$|\/)/i;
+const NOT_OFFICIAL = /(^|\.)(eplus\.jp|pia\.jp|l-tike\.com|lawson|ticketjam|ticket|twitter\.com|x\.com|instagram\.com|facebook\.com|youtube\.com|tiktok\.com|wikipedia\.org|natalie\.mu|barks\.jp|oricon\.co\.jp|musicvoice|okmusic|billboard-japan|mdpr\.jp|walkerplus|jorudan|note\.com|ameblo\.jp|yahoo|google|bing|line\.me|jalan|rurubu|enjoytokyo|iko-yo|festival-life|fesdb|livefans|setlist|spice|rockinon\.com\/news|creatorsbox|bushikaku|prtimes|atpress|dreamnews|fnmnl|jrocknews|tokyo-np|asahi|yomiuri|nikkei|mainichi|nhk)(\.|$|\/)/i;
+/* 공연 목록 사이트는 이름을 다 적어 둘 수 없다. 두 가지 흔적으로 거른다:
+   (1) 주소가 「…/concert/show/detail/462079」처럼 많은 행사 가운데 하나를 여는 번호 화면 (2) 서로 다른 행사가 같은 호스트를 공식이라고 가리킴 */
+const CATALOGUE_PATH = /\/(?:concerts?|events?|shows?|lives?|tickets?|expedition|schedules?)(?:\/[^/]+)*\/(?:detail\/)?\d{4,}/i;
+export function officialSiteOk(url, titlesByHost = new Map()) {
+  let u; try { u = new URL(url); } catch { return false; }
+  return !NOT_OFFICIAL.test(u.host + u.pathname) && !CATALOGUE_PATH.test(u.pathname) && (titlesByHost.get(u.host)?.size || 0) < 2;
+}
+/** 호스트 → 그 호스트를 공식이라고 가리킨 서로 다른 행사(같은 행사의 1일차·2일차는 하나) */
+export function officialHosts(rows) {
+  const out = new Map();
+  for (const { title, url } of rows) { try { const h = new URL(url).host; if (!out.has(h)) out.set(h, new Set()); out.get(h).add(festivalTokens(title)[0] || title); } catch { /* 주소 아님 */ } }
+  return out;
+}
+/** 출연자 자리에 들어온 날짜·무대 구분 줄(<1月9日(土)>)은 출연자가 아니다 */
+export const isPerformerName = (n) => !!n && !/^[\s<＜〈【(（［\[]*\d{1,4}\s*(?:年|月|日|\/|\.)\s*\d*/.test(n) && !/^[<＜〈【].*[>＞〉】]$/.test(n.trim());
 /** 제목의 식별 토큰: 연도·흔한 말을 뺀 가장 긴 조각 */
 export function festivalTokens(title) {
   const t = festivalTitle(title).normalize('NFKC').toLowerCase()
@@ -214,7 +246,7 @@ export async function findFestivalSite(title, { queryEngine, readPage, ogImageOf
   for (const u of urls) {
     let host;
     try { host = new URL(u).host; } catch { continue; }
-    if (NOT_OFFICIAL.test(host + new URL(u).pathname) || seen.has(host)) continue;
+    if (!officialSiteOk(u) || seen.has(host)) continue;
     seen.add(host);
     if (seen.size > 4) break;
     let html;

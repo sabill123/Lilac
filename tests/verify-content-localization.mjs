@@ -37,9 +37,14 @@ async function quotedQuantityChecks(L){
  const mix='“ブルーアンバー” 2027-03-21 19:30 ¥6,050 JPY https://example.com/a?x=1 UPCH-29512 3億回 7回',pm=L.protectContent(mix,'ko');
  assert.deepEqual([...pm.literals.slice(0,8)],['“ブルーアンバー”','2027-03-21','19:30','¥6,050 JPY','https://example.com/a?x=1','UPCH-29512','3億回','7']);
  assert.equal(L.restoreContent(pm.prepared,pm.literals),mix);for(let k=0;k<pm.literals.length;k++)assert.equal(L.restoreContent(pm.prepared.replace('ZXQ'+k+'QXZ',''),pm.literals),null,'lost token '+k+' accepted');
- assert.equal(L.CONTENT_LOCALIZATION_VERSION,11,'cache version not bumped for changed protection');
+ assert.equal(L.CONTENT_LOCALIZATION_VERSION,12,'cache version not bumped for changed protection');
 }
 await quotedQuantityChecks(loc);
 const mutateLoc=(from,to)=>{assert.ok(LOC_SRC.includes(from),'mutation anchor missing: '+from);return LOC_SRC.replace(from,to);};
 for(const [name,src]of [['Japanese 「」/『』 title spans unprotected',mutateLoc('`「${QUOTE_INNER}」|『${QUOTE_INNER}』|','`')],['quoted work spans unprotected',mutateLoc('[QUOTED_WORK_SOURCE,LITERAL_HEAD.source,','[LITERAL_HEAD.source,')],['CJK quantity split into digits',mutateLoc(',CJK_QUANTITY_SOURCE,PLAIN_NUMBER.source]',',PLAIN_NUMBER.source]')],['quoted titles not shielded from names/terms',mutateLoc(' works=[...works,...quotedWorks(text)];\n','\n')]]){let failedAsExpected=false;try{await quotedQuantityChecks(loadLoc(src));}catch(e){failedAsExpected=true;console.log('ok   negative control fails as expected: '+name+' -> '+String(e.message).split('\n')[0].slice(0,140));}assert.ok(failedAsExpected,'negative control passed (assertion too weak): '+name);}
 console.log('PASS public content core: quoted work spans (「」 『』 “” ‘’ "") and KO/JA CJK quantities kept verbatim with 4 negative controls, new-input model path, KO↔JA domain labels, exact URL/catalog/date/currency/number preservation, missing-token rejection, canonical identity priority, generic kana/Korean reading, unknown-kanji fail-closed; no per-artist dictionary');
+/* 번역기가 없는 브라우저: 구절이 통째로 옮겨질 때만 바꾼다(반쪽 번역 금지) */
+{const none=async()=>null,show=async(t,to,a=[])=>(await loc.translateContent(t,to,none,a)).text;
+ assert.equal(await show('VAWS先行<東京公演>','ko'),'VAWS 선예매<도쿄 공연>');assert.equal(await show('ぴあ最速抽選先行','ko'),'피아 최속 추첨 선예매');assert.equal(await show('팬클럽 선예매','ja'),'ファンクラブ 先行');
+ assert.equal(await show('未知の団体 先行受付','ko'),'未知の団体 先行受付','옮기지 못한 말이 남으면 구절 전체를 원문으로');assert.equal(await show('【モバイル会員先行受付】未知の祭典','ko'),'【모바일 회원 선예매 접수】未知の祭典','구절은 따로 판단한다');
+ for(const s of ['ぴあ最速先行','生誕祭 先行','CANDY TUNE 全国ツアー 開催決定'])assert.ok(!(/[가-힣]/.test(await show(s,'ko'))&&/[\u3040-\u30ff\u3400-\u9fff]/.test(await show(s,'ko'))),s+' 섞이지 않는다');}

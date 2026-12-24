@@ -167,7 +167,7 @@ function frontendChecks(sources = {}) {
   const i18n = loadTs('frontend/src/app/i18n.ts', {}, ctx);
   const ui = loadTs('frontend/src/app/ui.ts', { './i18n': i18n }, ctx, sources.ui);
   c('esc escapes single quotes', () => assert.equal(ui.esc(`a'b"<`), 'a&#39;b&quot;&lt;'));
-  const fanclub = loadTs('frontend/src/app/fanclub.ts', { './ui': ui, './i18n': i18n, './state': { buyerCurrency: () => 'KRW', state: {} }, './fcguide': { platformOf: () => '', clubName: (x) => x, PLATFORM_NAME: {} } }, ctx, sources.fanclub);
+  const fanclub = loadTs('frontend/src/app/fanclub.ts', { './ui': ui, './i18n': i18n, './state': { buyerCurrency: () => 'KRW', state: {} }, './name-reading': { cityReading: (x) => x, prefectureKo: (x) => x }, './fcguide': { platformOf: () => '', clubName: (x) => x, PLATFORM_NAME: {} } }, ctx, sources.fanclub);
   c('withUtm refuses javascript:/data: and garbage', () => {
     assert.equal(fanclub.withUtm('javascript:alert(1)//https://x', 'c'), '');
     assert.equal(fanclub.withUtm('data:text/html,hi', 'c'), '');

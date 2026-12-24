@@ -1,3 +1,4 @@
+import {mainPlan,shortPay} from '../membership/guides';
 import {matchGuide,region,stamp} from '../membership/desk';
 import {directory,findNotice,route} from '../pilot/common';
 import {phase} from '../pilot/rules';
@@ -85,7 +86,7 @@ function feeOf(f: FanclubItem) {
   return L('회비 미확인', '会費未確認');
 }
 function fanclubCard(f: FanclubItem, open: number) {
-  const g=matchGuide({...f,photo:f.photo||null});const plan=g?.[region(g)]?.[0];
+  const g=matchGuide({...f,photo:f.photo||null});const plan=g?mainPlan(g[region(g)]!):undefined;
   const overseas = f.overseas === 'yes'&&!f.cache?.lastError&&f.cache?.state!=='stale';
   const overseasLabel = overseas ? L('해외 가입 가능 안내', '海外入会の案内あり') : f.overseas === 'no' ? L('해외 가입 제한 안내', '海外入会制限の案内あり') : L('해외 조건 미확인', '海外条件は未確認');
   const koUi = (f.languages || []).includes('한국어');
@@ -95,7 +96,7 @@ function fanclubCard(f: FanclubItem, open: number) {
     <span class="h-fc-body">
       <span class="h-fc-artist">${esc(artistName({ name: f.artist, nameOriginal: f.artistLatin || null }))}</span>
       <b class="h-fc-name">${esc(g?.club||f.name || L('공식 팬클럽', '公式ファンクラブ'))}</b>
-      <span class="h-fc-tags"><span class="v2-tag${overseas ? ' is-accent' : ''}">${plan?esc(plan.pay[+(getLocale()==='ja')]):overseasLabel}</span>${koUi ? `<span class="v2-tag">${L('한국어 화면', '韓国語あり')}</span>` : ''}${open ? `<span class="v2-tag is-hot">${L(`선행 접수 ${open}`, `先行受付 ${open}`)}</span>` : ''}</span>
+      <span class="h-fc-tags"><span class="v2-tag${overseas ? ' is-accent' : ''}">${plan?esc(shortPay(plan,ja())):overseasLabel}</span>${koUi ? `<span class="v2-tag">${L('한국어 화면', '韓国語あり')}</span>` : ''}${open ? `<span class="v2-tag is-hot">${L(`선행 접수 ${open}`, `先行受付 ${open}`)}</span>` : ''}</span>
       ${plan?'<small class="h-fc-checked">'+L('자료 확인','確認日')+' '+stamp(g)+'</small>':f.checkedAt ? `<small class="h-fc-checked">${L('원문 수집','原文取得')} ${esc(fmtDay(f.checkedAt.slice(0,10),{year:true}))}</small>` : ''}
     </span>
     <span class="h-fc-side">${fee ? `<span class="h-fc-fee">${fee}</span>` : ''}<span class="h-fc-go">${L('가입 방법·결제', '入会方法・決済')}${icon('i-chev-r', 'ic xs')}</span></span>

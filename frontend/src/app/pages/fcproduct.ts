@@ -271,7 +271,7 @@ export async function renderFanclubProduct(root: HTMLElement, alive: () => boole
         ${pk && PLATFORM_KNOW[pk] ? `<h3 class="fck-h3">${esc(L.platH.replace('{p}', pkName))}</h3>${platformNotesHtml(pk)}` : ''}
       `}</section>
       ${showPrep ? `<section class="pdp-sec" id="pdpPrep"><h2>${esc(L.prepH)}</h2>${prepHtml(prepCards(feeFor, fx))}</section>` : ''}
-      <div class="fcp-howto">${howtoBox({ id: artistId, name: p.name, origin: (p as { origin?: string }).origin }, club)}</div>
+      <div class="fcp-howto">${howtoBox({ id: artistId, name: p.name, origin: (p as { origin?: string }).origin }, club, { officialOnly: true })}</div>
       <section id="pdpAssist" class="pdp-sec"><p class="detail-boundary">${ja?'入会資格は公式サイトでご確認ください。入力内容は公式サイトに送信されません。':'가입 자격은 공식 사이트에서 확인하세요. 입력한 내용은 공식 사이트에 전송되지 않습니다.'}</p>${assistanceHtml(assistanceContext)}</section>
       <p class="pdp-change">${ja?'会費と条件は変わるため、最新の公式案内を優先してください。':'요금과 조건은 변경될 수 있어요. 최신 공식 안내를 우선하세요.'}</p>
       <section class="pdp-sec" id="pdpWin"><h2>${esc(L.tabWin)}</h2>${related(artistId)}${renewal(club,artistId)}${windows.length ? `<ul class="tlist">${windows.map((w) => fcWindowRow(w, { id: artistId, name: p.name })).join('')}</ul>` : `<p class="side-empty">${esc(t('fc.noWindows'))}</p>`}</section>

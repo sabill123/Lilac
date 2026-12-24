@@ -1,7 +1,7 @@
-import { cityReading } from './name-reading';
+import { cityReading, prefectureKo } from './name-reading';
 /* 목록 카드 — 공연·티켓 오픈·뉴스·상품·발매·아티스트·차트 */
 import { esc, safeHref, safeImage, icon, img, fmtRange, fmtDateTime, fmtTime, fmtDay, ddayOf, ago, money, saleLabel, genreLabel, approxMoney, ticketNow, ticketInstant, untilText, clockPendingLabel } from './ui';
-import { withUtm } from './fanclub';
+import { withUtm, saleScopeText } from './fanclub';
 import { t, getLocale } from './i18n';
 import { state, isFollowing, toggleFollow } from './state';
 import { keyOf } from './player';
@@ -17,7 +17,7 @@ export interface Concert {
   openSchedule?: { at: string | null; label: string; endAt?: string | null }[];
   status: string; statusText?: string | null; poster: string | null; url: string;
   genre?: string | null; kind?: string; badges?: string[]; direction?: string; saleType?: string | null; description?: string | null;
-  unconfirmed?: boolean; openTba?: boolean; posterKind?: string | null; posterImageKind?: string | null; saleSortAt?: string | null; closesAt?: string | null;
+  saleScope?: string[]; unconfirmed?: boolean; openTba?: boolean; posterKind?: string | null; posterImageKind?: string | null; saleSortAt?: string | null; closesAt?: string | null;
   shows?: { date: string | null; endDate?: string | null; venue: string | null; city: string | null; url: string }[]; showCount?: number; venueCount?: number; performerKo?: string | null;
   windows?: { label: string | null; opensAt: string | null; closesAt: string | null; date: string | null; venue: string | null; url: string }[]; windowCount?: number;
   alsoAt?: { provider: string; providerLabel?: string; url: string; status?: string | null }[];
@@ -32,7 +32,7 @@ export interface Offer {
 }
 export interface Release { id: string; tier: string; artist: string; artistKo?: string; artistId?: string; title: string; titleKo?: string; country: string; type?: string; releaseDate: string; artwork: string | null; artworkKind?:string|null; artworkSource?:{artistId?:string;sourceUrl?:string;url?:string}|null; appleUrl?:string|null; trackCount?: number | null; offerCount?: number; upcoming?: boolean }
 export interface OfficialPortrait { artistId:string; status:'verified'; imageUrl:string; sourceUrl:string; checkedAt:string; method:'official-profile' }
-export interface ArtistLite { portrait?:OfficialPortrait|null; id: string; name: string; nameOriginal?: string | null; nameKo?: string | null; nameJa?: string | null; origin?: string; genre?: string | null; photo?: string | null; artwork?: string | null }
+export interface ArtistLite { searchNames?: string[]; portrait?:OfficialPortrait|null; id: string; name: string; nameOriginal?: string | null; nameKo?: string | null; nameJa?: string | null; origin?: string; genre?: string | null; photo?: string | null; artwork?: string | null }
 
 /* 화면에 그린 공연을 기억해 두고 상세 시트에서 쓴다 */
 class ConcertRegistry extends Map<string, Concert> {
@@ -42,10 +42,12 @@ export const concertRegistry = new ConcertRegistry();
 
 /* 예매처마다 "서울특별시" "인천시" "인천"처럼 달라서 한 가지로 */
 export function cityName(city: string | null | undefined) {
-  const name=String(city || '').trim().replace(/^(서울|부산|대구|인천|광주|대전|울산|세종)(특별자치시|특별시|광역시|시)$/, '$1');return getLocale()==='ja'?cityReading(name):name;
+  const name=String(city || '').trim().replace(/^(서울|부산|대구|인천|광주|대전|울산|세종)(특별자치시|특별시|광역시|시)$/, '$1');return getLocale()==='ja'?cityReading(name):prefectureKo(name);
 }
 export function placeOf(c: Concert) {
   const v = c.venue || '';
+  /* 접수 대상 도시만 적힌 선행: 투어 첫 공연장을 그 접수의 장소처럼 보이지 않는다 */
+  if (c.saleScope?.length && (c.venueCount || 0) > 1) return saleScopeText(c.saleScope);
   if ((c.venueCount || 0) > 1) return t('c.venues', { v, n: (c.venueCount || 1) - 1 });
   const city = cityName(c.city);
   return [v, city && city !== v && !v.includes(city) ? city : ''].filter(Boolean).join(' · ');
@@ -94,12 +96,14 @@ export function statusText(c: Concert) {
 
 /* 공연 포스터가 없을 때: 같은 아티스트 사진을 여러 장 되풀이하는 대신 날짜·도시 카드(달력처럼) */
 function dateBox(c: Concert) {
+  const scope = c.saleScope?.length && (c.venueCount || 0) > 1 ? c.saleScope.map(cityName).join('·') : '';
+  if (scope) return `<span class="datebox" aria-hidden="true"><em>${getLocale() === 'ja' ? 'ツアー' : '투어'}</em><b>${esc(scope)}</b><span>${getLocale() === 'ja' ? '公演の受付' : '공연 접수'}</span></span>`;
   const validStart = c.startDate && fmtDay(c.startDate) ? c.startDate : null;
   const d = validStart ? new Date(`${validStart}T00:00:00+09:00`) : null;
   const ja = getLocale() === 'ja';
   const wd = d ? new Intl.DateTimeFormat(ja ? 'ja-JP' : 'ko-KR', { weekday: 'short', timeZone: 'Asia/Seoul' }).format(d) : '';
   const md = validStart ? `${Number(c.startDate.slice(5, 7))}.${Number(c.startDate.slice(8, 10))}` : (ja ? '日程未定' : '일정 미정');
-  const multi = c.endDate && fmtDay(c.endDate) && c.endDate !== c.startDate ? `~ ${Number(c.endDate.slice(5, 7))}.${Number(c.endDate.slice(8, 10))}` : '';
+  const multi = c.endDate && fmtDay(c.endDate) && c.endDate !== c.startDate ? `~ ${c.startDate && c.endDate.slice(0, 4) !== c.startDate.slice(0, 4) ? c.endDate.slice(0, 4) + '.' : ''}${Number(c.endDate.slice(5, 7))}.${Number(c.endDate.slice(8, 10))}` : '';
   return `<span class="datebox" aria-hidden="true"><em>${esc(c.startDate ? c.startDate.slice(0, 4) : '')}</em><b>${esc(md)}</b><span>${esc([wd, multi].filter(Boolean).join(' '))}</span><i>${esc(cityName(c.city) || c.venue || '')}</i></span>`;
 }
 

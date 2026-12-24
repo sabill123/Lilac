@@ -1,4 +1,6 @@
 import {directory} from '../pilot/common';
+import { reviewed } from '../membership/guides';
+import { nameHit } from '../find-name';
 import {journal,drawAgenda} from '../pilot/agenda';
 import {drawDigest} from '../pilot/digest';
 /* 검색 · MY · 로그인/가입 */
@@ -30,7 +32,7 @@ export async function renderSearch(root: HTMLElement, alive: () => boolean) {
     root.querySelector('#sBody')!.innerHTML = (a.items || []).length ? `<section class="sec"><div class="sec-head"><h2>${t('home.artists')}</h2></div><div class="grid-artists">${(a.items || []).slice(0, 12).map(artistCard).join('')}</div></section>` : emptyState(t('empty.generic'), `<a class="btn btn-line" href="#/artists">${t('my.findArtists')}</a>`);
     return;
   }
-  let r: { artists: ArtistLite[]; concerts: Concert[]; releases: Release[] };
+  let r: { performers?: string[]; artists: ArtistLite[]; concerts: Concert[]; releases: Release[] };
   try {
     r = await api(`/api/live/search?q=${encodeURIComponent(q)}&edition=${state.edition}`);
   } catch {
@@ -43,15 +45,23 @@ export async function renderSearch(root: HTMLElement, alive: () => boolean) {
   if (!alive()) return;
   const body = root.querySelector<HTMLElement>('#sBody')!;
   body.removeAttribute('aria-busy');
-  const none = !r.artists.length && !r.concerts.length && !r.releases.length;
+  const jaUi = getLocale() === 'ja';
+  /* 팀 카드가 없어도 가입 가이드가 있으면 바로 연결한다 */
+  const guides = Object.entries(reviewed).filter(([id, g]) => !r.artists.some((a) => a.id === id) && nameHit(q, [g.name, g.club])).slice(0, 6);
+  const performers = r.performers || [];
+  /* 다른 이름으로 찾았으면 이어지는 검색도 원래 이름으로 */
+  const term = r.artists.length === 1 ? r.artists[0].nameOriginal || r.artists[0].name : performers[0] || q;
+  const none = !r.artists.length && !r.concerts.length && !r.releases.length && !guides.length;
   body.innerHTML = `
     ${none ? emptyState(t('s.none', { q }), `<div class="browse-search-recovery"><p>${getLocale() === 'ja' ? '表記やスペースを変えるか、アーティスト名の一部で検索してください。カテゴリからも探せます。' : '표기나 띄어쓰기를 바꾸거나 아티스트 이름의 일부로 검색해 보세요. 아래 목록에서도 찾아볼 수 있습니다.'}</p><nav class="browse-recovery-links" aria-label="${getLocale() === 'ja' ? '別の探し方' : '다른 탐색 방법'}"><a class="btn btn-line" href="#/artists">${t('s.artists')}</a><a class="btn btn-line" href="#/concerts">${t('s.concerts')}</a><a class="btn btn-line" href="#/releases">${t('s.releases')}</a></nav></div>`) : ''}
     ${r.artists.length ? `<section class="sec"><div class="sec-head"><h2>${t('s.artists')}</h2></div><div class="grid-artists">${r.artists.map(a=>'<div>'+artistCard(a)+'<a class="pl-link" href="#/fanclub/'+encodeURIComponent(a.id)+'">'+t('nav.fanclub')+' →</a></div>').join('')}</div></section>` : ''}
+    ${guides.length ? `<section class="sec"><div class="sec-head"><h2>${jaUi ? 'ファンクラブ入会ガイド' : '팬클럽 가입 가이드'}</h2></div>${guides.map(([id, g]) => `<a class="pl-link" href="#/fanclub/${encodeURIComponent(id)}">${esc(g.name)} · ${esc(g.club)} →</a>`).join('')}</section>` : ''}
+    ${performers.length ? `<p class="src-note" data-content-original>${jaUi ? `「${esc(q)}」は ${esc(performers.join(', '))} の別名として検索しました。` : `‘${esc(q)}’을(를) ${esc(performers.join(', '))}의 다른 이름으로 찾았습니다.`}</p>` : ''}
     ${r.concerts.length ? `<section class="sec"><div class="sec-head"><h2>${t('s.concerts')}</h2></div><div class="grid-posters">${r.concerts.map(posterCard).join('')}</div></section>` : ''}
     ${r.releases.length ? `<section class="sec"><div class="sec-head"><h2>${t('s.releases')}</h2></div><div class="grid-squares">${r.releases.map(releaseCard).join('')}</div></section>` : ''}
     <section class="sec more-links">
-      <a class="btn btn-line" href="#/goods?q=${encodeURIComponent(q)}">${icon('i-bag', 'ic xs')}${t('s.goods')}</a>
-      <a class="btn btn-line" href="#/artist/name/${encodeURIComponent(q)}">${icon('i-mic', 'ic xs')}${esc(q)} · ${t('a.title')}</a>
+      <a class="btn btn-line" href="#/goods?q=${encodeURIComponent(term)}">${icon('i-bag', 'ic xs')}${t('s.goods')}</a>
+      <a class="btn btn-line" href="${r.artists.length === 1 ? `#/artist/${encodeURIComponent(r.artists[0].id)}` : `#/artist/name/${encodeURIComponent(term)}`}">${icon('i-mic', 'ic xs')}${esc(term)} · ${t('a.title')}</a>
     </section>`;
 }
 

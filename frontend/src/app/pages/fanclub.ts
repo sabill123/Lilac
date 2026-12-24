@@ -1,4 +1,5 @@
-import {guide,reviewed, mainPlan} from '../membership/guides';
+import {nameHit} from '../find-name';
+import {guide,reviewed, mainPlan, shortPay} from '../membership/guides';
 import {shelf,amount,matchGuide,stamp,outdated} from '../membership/desk';
 import {directory,findNotice} from '../pilot/common';
 import {judge,readFit,fitForm,fitTag,bindFit,fitText} from '../membership/fit';
@@ -41,7 +42,7 @@ export function fanclubCacheNotice(cache?: FanclubCache | null, { compact = fals
 
 interface FcRow {
   cache?: FanclubCache | null; status?: string; verdict?: FitInput['verdict'];
-  artistId: string; artist: string; artistKo: string | null; artistLatin?: string | null; photo: string | null; official: string | null; found: boolean;
+  searchNames?: string[]; artistId: string; artist: string; artistKo: string | null; artistLatin?: string | null; photo: string | null; official: string | null; found: boolean;
   name?: string | null; entry?: string; platform?: string | null; fees?: Fees | null; overseas?: string; payments?: string[]; languages?: string[];
   source?: string; image?: string | null; saleOpen?: boolean | null; residence?: Residence | null; overseasJoin?: string | null; open?: { label: string; start?: string|null; end: string | null; url: string; fcOnly?: boolean; overseasOk?: boolean; noJpPhone?: boolean }[];
 }
@@ -69,6 +70,9 @@ export async function renderFanclubPage(root: HTMLElement, alive: () => boolean)
   }
   if (!alive()) return;
   const ja = getLocale() === 'ja';
+  /* 가이드가 있는 팀은 자동 수집 명단에 없어도 목록에서 찾을 수 있어야 한다 */
+  const listed=new Set(list.items.map(x=>x.artistId));
+  for(const [artistId,g] of Object.entries(reviewed))if(!listed.has(artistId)&&!unavailable&&(ed==='all'||(g.origin||'jp')===(ed==='jp'?'kr':'jp')))list.items.push({artistId,artist:g.name,artistKo:null,photo:g.photo||null,official:g.entry,found:false});
   list.items=list.items.map(x=>{const g=guide(x.artistId);return g&&!x.found&&x.saleOpen!==false?{...x,found:true,entry:g.entry,name:g.club,cache:{state:'stale'}}:x});
   const found = list.items.filter((x) => x.found);
   const missing = list.items.filter((x) => !x.found);
@@ -84,7 +88,7 @@ export async function renderFanclubPage(root: HTMLElement, alive: () => boolean)
   /* 카드 한 줄: 내 조건 판정 + 결제 수단이나 확인할 것 한 가지. 자세한 까닭은 상세 화면에서 */
   const cond = (x: FcRow) => {
     const r = verdict(x), tag = fitTag(r);
-    const g=matchGuide(x);if(g)return tag+'<small>'+esc((ja?'支払い: ':'결제: ')+mainPlan(g[fit.live==='kr'&&g.ovs?'ovs':'jp']!).pay[+ja].replace(/^공식 페이지에서 확인하지 못했습니다\.?$/,'미확인'))+'</small>';
+    const g=matchGuide(x);if(g)return tag+'<small>'+esc((ja?'支払い: ':'결제: ')+shortPay(mainPlan(g[fit.live==='kr'&&g.ovs?'ovs':'jp']!),ja))+'</small>';
     if(x.cache?.lastError||x.cache?.state==='stale')return tag+'<small>'+(ja?'入会条件を再確認':'가입 조건 재확인 필요')+'</small>';
     const o = ovsOf(x);
     const pays = x.residence?.overseas?.payments?.length ? payKo(x.residence.overseas.payments).join('·') : '';
@@ -107,7 +111,7 @@ export async function renderFanclubPage(root: HTMLElement, alive: () => boolean)
   };
   /* 금액 자리에 계산식처럼 긴 글이 오면 작은 글씨로 */
   const priceBox = (h: string) => `<span class="fct-price${((/<b>([^<]*)<\/b>/.exec(h) || [])[1] || '').length > 12 ? ' is-long' : ''}">${h}</span>`;
-  const row = (x: FcRow) => `<li class="fct" data-search="${esc([x.artist, x.artistKo, x.artistLatin, x.name,matchGuide(x)?.club,matchGuide(x)?.name,...(findNotice(x.artistId)?.aliases||[])].filter(Boolean).join(" ").normalize("NFKC").toLocaleLowerCase())}" data-id="${esc(x.artistId)}" data-open="${isOpen(x) ? 1 : 0}">
+  const row = (x: FcRow) => `<li class="fct" data-id="${esc(x.artistId)}" data-open="${isOpen(x) ? 1 : 0}">
       <a href="#/fanclub/${encodeURIComponent(x.artistId)}">
         <span class="fct-img">${safeImage(x.photo)?img(x.photo,'','',{w:480,ratio:'1/1',initial:x.artist}):safeImage(x.image) ? `<img src="${esc(safeImage(x.image))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="if(this.naturalWidth/this.naturalHeight<1.6)this.classList.add('fit')" onerror="this.remove()">` : img(x.photo, '', '', { ratio: '1/1', initial: x.artist })}${isOpen(x) ? `<em class="fct-open">${t('fcp.openNow')}</em>` : ''}</span>
         <span class="fct-artist">${nm(x)}</span>
@@ -162,12 +166,13 @@ export async function renderFanclubPage(root: HTMLElement, alive: () => boolean)
     for (const f of ['ok', 'check']) root.querySelector(`[data-f="${f}"] .n`)!.textContent = String([...levels.values()].filter((v) => v === f).length);
   };
   const search = root.querySelector<HTMLInputElement>('#fcQuery')!;
+  const found_ = (x: FcRow, q: string) => { return nameHit(q, [x.artist, x.artistKo, x.artistLatin, x.name, matchGuide(x)?.club, matchGuide(x)?.name], [...(x.searchNames || []), ...(findNotice(x.artistId)?.aliases || [])]); };
   const apply = () => {
-    const query = search.value.trim().normalize('NFKC').toLocaleLowerCase().split(/\s+/).filter(Boolean);
+    const query = search.value.trim();
     let visible = 0;
     root.querySelectorAll<HTMLButtonElement>('[data-f]').forEach((b) => { const on = b.dataset.f === filter; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
     root.querySelectorAll<HTMLElement>('.fct').forEach((li) => {
-      const match = (filter === 'all' || (filter === 'open' ? li.dataset.open === '1' : levels.get(li.dataset.id!) === filter)) && query.every((q) => (li.dataset.search || '').includes(q));
+      const match = (filter === 'all' || (filter === 'open' ? li.dataset.open === '1' : levels.get(li.dataset.id!) === filter)) && found_(byId.get(li.dataset.id!)!, query);
       li.hidden = !match; if (match) visible++;
     });
     const shelfEl=root.querySelector<HTMLElement>('.me-shelf');if(shelfEl)shelfEl.hidden=filter!=='all'||!!query.length;

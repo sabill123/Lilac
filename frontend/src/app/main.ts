@@ -292,8 +292,10 @@ async function route() {
   window.scrollTo({ top: 0 });
   root.classList.remove('is-ready');
   const titles: Record<string, string> = { '': t('nav.home'), concerts: t('nav.concerts'), news: t('nav.news'), assist: getLocale() === 'ja' ? '翻訳・記入例' : '번역·입력 예시', fanclub: t('nav.fanclub'), guide: t('nav.guide'), howto: getLocale() === 'ja' ? '入会・チケット情報' : '가입·예매 자료실', goods: t('nav.goods'), chart: t('nav.chart'), artists: t('nav.artists'), artist: t('nav.artists'), my: t('nav.my'), login: t('auth.login'), signup: t('auth.signup'), search: t('search.go'), release: t('g.compare'), status: t('foot.status') };
-  document.title = `${titles[s || ''] || 'Lilac'} · Lilac`;
+  /* 이름을 정해 두지 않은 화면(없는 주소·없는 공연)은 그 화면의 큰 제목을 쓴다. 「Lilac · Lilac」이 되지 않게 */
+  document.title = titles[s || ''] ? `${titles[s || '']} · Lilac` : 'Lilac';
   await renderInto(root, alive, s, a, b);
+  if (alive() && document.title === 'Lilac') { const h = root.querySelector('h1')?.textContent?.trim(); if (h) document.title = `${h} · Lilac`; }
   if (alive()) { root.classList.add('is-ready'); markPlaying(); watchTicketRoute(root); if (nav.back) navRestoreScroll(nav.y, alive); }
 }
 

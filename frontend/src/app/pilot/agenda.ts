@@ -68,7 +68,8 @@ export function addButton(title: string, kind: Kind, at: string | undefined | nu
     Date.parse(at) < (ticketNow() ?? 0)
   )
     return '';
-  return `<button type="button" class="pl-link" data-pl-add="${esc(JSON.stringify(entry(dayOnly ? title + l(' (날짜 알림)', '（日付通知）') : title, kind, at, route)))}">${tr(labels[kind])} · ${fmt(at)}${dayOnly ? l(' 알림용', ' 通知用') : ''} ${l('저장', '保存')}</button>`;
+  /* 시각이 없는 일정은 날짜만 보여 준다. 09:00은 알림을 울릴 시각일 뿐 예매·공연 시각이 아니다 */
+  return `<button type="button" class="pl-link" data-pl-add="${esc(JSON.stringify(entry(dayOnly ? title + l(' (날짜 알림)', '（日付通知）') : title, kind, at, route)))}">${tr(labels[kind])} · ${dayOnly ? fmt(at).slice(0, 10) + l(' (시각 미확인)', '（時刻未確認）') : fmt(at)} ${l('저장', '保存')}</button>`;
 }
 const safeRoute = (r: string) =>
   /^#\/(?:plan|concert|fanclub|artist|release)\/[\p{L}\p{N}._%~-]+$/u.test(r) ? r : '#/my';
@@ -105,7 +106,7 @@ export async function drawAgenda(root: HTMLElement) {
           items
             .map(
               (x, i) =>
-                `<article data-index="${i}"><div><time>${fmt(x.at)}</time> · ${tr(labels[x.kind])}${now !== null && Date.parse(x.at) < now ? ' · ' + l('지남', '終了') : ''}<a href="${esc(safeRoute(x.route))}">${esc(x.title)}</a>${stale(x) ? `<strong>${l('원문 재확인 필요 · 알림/내보내기 보류', '要再確認・通知と出力を保留')}</strong>` : ''}</div><div class="pl-tools"><label><input type="checkbox" data-field="done" ${x.done ? 'checked' : ''}>${x.kind === 'end' ? l('응모 완료 (직접 표시)', '申込済み（自己申告）') : l('확인 완료', '確認済み')}</label><label><input type="checkbox" data-field="alert" ${x.alert ? 'checked' : ''} ${stale(x) ? 'disabled' : ''}>${l('알림', '通知')}</label><button class="btn btn-ghost" data-remove>${l('삭제', '削除')}</button></div></article>`,
+                `<article data-index="${i}"><div><time>${/ \(날짜 알림\)$|（日付通知）$/.test(x.title) ? fmt(x.at).slice(0, 10) : fmt(x.at)}</time> · ${tr(labels[x.kind])}${now !== null && Date.parse(x.at) < now ? ' · ' + l('지남', '終了') : ''}<a href="${esc(safeRoute(x.route))}">${esc(x.title)}</a>${stale(x) ? `<strong>${l('원문 재확인 필요 · 알림/내보내기 보류', '要再確認・通知と出力を保留')}</strong>` : ''}</div><div class="pl-tools"><label><input type="checkbox" data-field="done" ${x.done ? 'checked' : ''}>${x.kind === 'end' ? l('응모 완료 (직접 표시)', '申込済み（自己申告）') : l('확인 완료', '確認済み')}</label><label><input type="checkbox" data-field="alert" ${x.alert ? 'checked' : ''} ${stale(x) ? 'disabled' : ''}>${l('알림', '通知')}</label><button class="btn btn-ghost" data-remove>${l('삭제', '削除')}</button></div></article>`,
             )
             .join('')
         : `<a class="pl-link" href="#/concerts">${l('관심 공연 일정 찾기', '公演を探す')} →</a>`);

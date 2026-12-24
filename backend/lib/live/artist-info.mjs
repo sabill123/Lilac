@@ -405,6 +405,13 @@ export function romanSimilar(hangul, latin) {
   return dice(k, l) >= 0.6;
 }
 
+/* 검색용: 자음 뼈대가 완전히 같고 네 글자(뼈대 세 자) 이상일 때만 같은 소리로 본다(스노우맨 = Snow Man, 세븐틴 ≠ Vaundy) */
+export function soundsSame(hangul, latin) {
+  if (!/[가-힣]/.test(hangul) || !/[A-Za-z]/.test(latin)) return false;
+  const k = skel(hangulToRomaji(hangul)), l = skel(latin);
+  return k.length >= 3 && k === l;
+}
+
 /* 한국어·일본어 위키백과의 영어판 제목 — "로제 (가수)" → "Rosé (singer)" → "Rosé". 실패는 RetryLater(없음과 구분) */
 export async function englishNamesFor(name, { country = null } = {}) {
   /* 글자로 언어를 정하고, 기호가 섞인 로마자 이름(≠ME)은 나라 위키백과에서 찾는다 */

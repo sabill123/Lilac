@@ -2,6 +2,7 @@
  *
  * 예매처에 없는 공연도 팬클럽 선행·전용으로 신청할 수 있다. 팬에게는 신청 경로를,
  * 소속사에는 팬클럽 가입 유입을 만든다(가입 버튼은 utm_source=lilac 을 붙이고 클릭 수를 센다). */
+import { cityReading, prefectureKo } from './name-reading';
 import { esc, icon, img, money, fmtDateTime, untilText, ticketNow, ticketInstant, clockPendingLabel, approxMoney, safeHref } from './ui';
 import { t, getLocale } from './i18n';
 import { buyerCurrency } from './state';
@@ -18,7 +19,7 @@ export interface FcWindow {
   id: string; title: string; saleType: string | null; ticketOpenAt: string | null; closesAt: string | null; url: string;
   fcOnly?: boolean; fcFirst?: boolean; isPublic?: boolean; trade?: boolean; lottery?: boolean; overseasOk?: boolean; noJpPhone?: boolean; condition?: string | null; ticketing?: string | null;
   companionMember?: boolean; faceId?: boolean; joinDuringWindow?: boolean;
-  showCount?: number | null; startDate?: string | null; endDate?: string | null; venue?: string | null; venueCount?: number;
+  showCount?: number | null; startDate?: string | null; endDate?: string | null; venue?: string | null; venueCount?: number; saleScope?: string[];
 }
 export interface Fanclub {
   found?: boolean; name: string | null; entry: string | null; home: string | null; platform: string | null;
@@ -109,6 +110,11 @@ export function fanclubSection(fc: Fanclub | null, artist: { id: string | null; 
   </section>`;
 }
 
+/* 접수 대상 도시만 적힌 선행: 투어 첫 공연장을 그 접수의 장소처럼 적지 않는다(카드의 placeOf와 같은 규칙) */
+export function saleScopeText(cities: string[]) {
+  const ja = getLocale() === 'ja', where = cities.map((c) => (ja ? cityReading(c) : prefectureKo(c))).join('·');
+  return ja ? `${where}公演の受付・会場は告知で確認` : `${where} 공연 접수 · 공연장은 공고에서 확인`;
+}
 export function fcWindowRow(w: FcWindow, artist: { id: string | null; name: string }) {
   const now = ticketNow();
   const opens = now!==null && (ticketInstant(w.ticketOpenAt)??-Infinity)>now;
@@ -121,7 +127,7 @@ export function fcWindowRow(w: FcWindow, artist: { id: string | null; name: stri
     <div class="trow-main">
       <p class="trow-label">${tags.map((x) => `<span class="tag tag-fc">${esc(x)}</span>`).join('')}<span lang="ja">${esc(w.saleType || '')}</span></p>
       <h3>${esc(w.title)}</h3>
-      <p class="trow-sub">${esc([w.venue ? (w.venueCount && w.venueCount > 1 ? t('c.venues', { v: w.venue, n: w.venueCount - 1 }) : w.venue) : '', w.condition ? w.condition.slice(0, 80) : ''].filter(Boolean).join(' · '))}</p>
+      <p class="trow-sub">${esc([w.saleScope?.length && (w.venueCount || 0) > 1 ? saleScopeText(w.saleScope) : w.venue ? (w.venueCount && w.venueCount > 1 ? t('c.venues', { v: w.venue, n: w.venueCount - 1 }) : w.venue) : '', w.condition ? w.condition.slice(0, 80) : ''].filter(Boolean).join(' · '))}</p>
     </div>
     <div class="trow-cta"><a class="btn btn-line sm" href="${esc(withUtm(w.url, 'fanclub_sale'))}" target="_blank" rel="noopener" data-fc-track="sale" data-artist="${esc(artist.id || artist.name)}">${t('fc.apply')}${icon('i-ext', 'ic xs')}</a></div>
   </li>`;

@@ -46,6 +46,17 @@ export type Guide = {
 export const isJoinFee = (p: Plan) => /^(입회금|入会金)/.test(p.title[0]) || /^入会金/.test(p.title[1]);
 export const mainIndex = (plans: Plan[]) => Math.max(0, plans.findIndex((p) => !isJoinFee(p)));
 export const mainPlan = (plans: Plan[]) => plans[mainIndex(plans)];
+/* 목록·홈 카드의 결제 한 줄: 첫 문장에서 앞의 몇 가지만. 전체 문구와 조건은 상세 화면에 있다 */
+export function shortPay(p: Plan, ja: boolean) {
+  const text = p.pay[+ja];
+  if (/^(공식 페이지에서 확인하지 못했습니다|公式ページで確認できませんでした)/.test(text)) return ja ? '未確認' : '미확인';
+  const first = text.split(/\.\s|。/)[0].replace(/\s*[(（][^)）]*[)）]/g, '').replace(/[.。]$/, '').trim();
+  const parts = first.split(ja ? /\s*[/／・、]\s*/ : /\s+\/\s+|,\s+|·/);
+  if (first.length <= 34) return first;
+  let out = '';
+  for (const x of parts) { if (out && (out + x).length > 30) break; out += (out ? (ja ? '・' : '·') : '') + x; }
+  return out.length > 44 ? (ja ? '条件は詳細で確認' : '상세에서 확인') : out + (ja ? 'など' : ' 등');
+}
 export type Absent = { name: string; kind: 'none' | 'unsure' | 'closed'; reason: [string, string]; sources: string[]; checked: string; origin: string };
 /* 자동 조회로는 찾았지만 조사 결과 덧붙일 주의가 있는 팀 */
 export type Caveat = { text: [string, string]; sources: string[]; checked: string; club?: string };
@@ -165,8 +176,8 @@ export const reviewed: Record<string, Guide> = {
           ['VAWS 월간', 'VAWS 月会費'],
           'US$6 / US$5',
           [
-            '가입 페이지 US$6, FAQ US$5로 다릅니다. 팬 커뮤니티에 물었을 때 US$6가 청구됐다는 답을 받았습니다(2026-12-23, 공식 확인 아님). 결제 직전 청구액을 확인하세요.',
-            '入会ページはUS$6、FAQはUS$5。韓国のファンコミュニティで尋ねたところ、US$6が請求されたという回答がありました(2026-12-23、公式確認ではありません)。確定前に請求額をご確認ください。',
+            '공식 가입 페이지는 US$6, 공식 FAQ는 US$5로 서로 다르게 적혀 있습니다. 결제 직전 화면의 청구액을 확인하세요.',
+            '公式の入会ページはUS$6、公式FAQはUS$5と、記載が異なります。確定前に決済画面の請求額をご確認ください。',
           ],
           vs,
           annual,

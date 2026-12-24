@@ -2,6 +2,8 @@ import { api } from '../api';
 import { isJa } from './i18n';
 import { safeUrl } from './model';
 import { escapeHtml as esc } from './view';
+/* 휴대전화 홈에서는 앞의 3건만 먼저 보여 준다(8건이면 이 구역만 2,000px가 넘는다). 나머지는 더 보기로 */
+const compact=()=>typeof matchMedia==='function'&&matchMedia('(max-width:640px)').matches;
 export interface AwardNotice { id: string; series: string; seriesName: string; country: string; title: string; url: string; source: string; sourceUrl?: string; publishedAt: string | null; publishedAtSource?: string; kind: string; kinds?: string[]; editionYear: number | null; provider?: string; stale?: boolean }
 export interface AwardFeed { series?: {id: string; name: string; officialUrl: string}[]; kinds?: string[]; categories?: string[]; items: AwardNotice[]; sources: {provider: string; ok: boolean; count?: number; error?: string}[]; checkedAt?: string; cache?: {state?: string; updatedAt?: string | null; checkedAt?: string; lastError?: string | null}; pending?: boolean }
 const labels: Record<string, [string,string]> = {lineup:['출연 발표','出演発表'],nominees:['후보 발표','候補発表'],results:['수상 결과','受賞結果'],schedule:['일정·예매','日程・チケット'],news:['관련 소식','関連ニュース'],appearance:['VTR·게스트·진행','VTR・ゲスト・司会']};
@@ -74,7 +76,7 @@ export function mountAwardsUpdates(root: HTMLElement, signal: AbortSignal) {
       occurrences.set(identity,occurrence+1);
       return {item,key:`${identity}\0${occurrence}`};
     });
-    const visible = more ? keyedRows : keyedRows.slice(0,8);
+    const visible = more ? keyedRows : keyedRows.slice(0,compact()?3:8);
     const focusedRow = focusedKey ? keyedRows.find(row=>row.key===focusedKey) : undefined;
     // Keep the article being read even if new notices push it below the first
     // eight. Once focus leaves it, the next paint can collapse normally.

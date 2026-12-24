@@ -104,7 +104,7 @@ eq([1, 2, 3, 4, 5, 9].map(media.failureCooldownMs), [15 * 60e3, 60 * 60e3, 4 * 3
     }));
     const portraitCalls = []; let pActive = 0, pPeak = 0;
     const photoCalls = [];
-    const svc = createLiveService({ dbDir: dir, readJson: async (k) => (k === 'artists' ? rows : []), getCharts: async () => ({}),
+    const svc = createLiveService({ dbDir: dir, guideRows: [], readJson: async (k) => (k === 'artists' ? rows : []), getCharts: async () => ({}),
       portraitCollector: async (input) => {
         portraitCalls.push(input.artistId); pActive++; pPeak = Math.max(pPeak, pActive); await new Promise((r) => setTimeout(r, 5)); pActive--;
         if (input.artistId === 'artist-3') return { artistId: 'artist-3', status: 'unavailable', reason: 'no_profile_link' };

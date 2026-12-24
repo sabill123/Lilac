@@ -5,7 +5,7 @@ export type SourceLanguage=ContentLanguage|'en';
 export interface DeviceTranslator{translate(text:string):Promise<string>;destroy():void}
 interface Factory{availability(pair:{sourceLanguage:SourceLanguage;targetLanguage:ContentLanguage}):Promise<string>;create(pair:{sourceLanguage:SourceLanguage;targetLanguage:ContentLanguage}):Promise<DeviceTranslator>}
 export interface DisplayArtist{id:string;name:string;nameOriginal?:string|null;nameKo?:string|null;nameJa?:string|null;venue?:boolean;readingKana?:string|null;readingSourceUrl?:string|null}
-export const CONTENT_LOCALIZATION_VERSION=11;
+export const CONTENT_LOCALIZATION_VERSION=12;
 /** Song/release/award work titles are shown verbatim ("노래제목은 원문그대로"). Text inside a marked work is never
  *  translated, transliterated or registered as an artist; an element marked with ORIGINAL_LABEL keeps its alt/aria-label exact
  *  (the UI-chrome word in it, e.g. 미리듣기/試聴, is already localized by i18n when the markup is built). */
@@ -16,15 +16,26 @@ const WORK_SELECTOR='[data-content-original-work],.crow-main>b,.rcard-title',LAB
 export function workTitles(value:string):string[]{const whole=value.trim();if(!whole)return[];return [...new Set([whole,...whole.split(/\s+[·・/／]\s+/).map(x=>x.trim())])].filter(x=>x.length>=2);}
 const JA=/[\u3040-\u30ff\u3400-\u9fff]/,KO=/[가-힣]/;
 // Domain terminology, not event/artist dictionaries. Novel prose is handled by the device model.
-const TERMS:[string,string][]=[['初回生産限定BOX','초회생산한정BOX'],['初回生産限定盤','초회생산한정반'],['初回限定盤','초회한정반'],['通常盤','통상반'],['抽選応募券','추첨 응모권'],['特典共通','특전 공통'],['公式ヘルプ','공식 Help'],['海外送料','해외 배송비'],['海外配送','해외 배송'],['輸入関税・税金・手数料','수입 관세·세금·수수료'],['公式ファンクラブ','공식 팬클럽'],['公式ファンクラブ','공식팬클럽'],['一般発売','일반예매'],['一般発売','일반 예매'],['メンバーシップ先行購入','멤버십 선구매'],['メンバーシップ先行','멤버십 선예매'],['先行購入','선구매'],['全会員＋CD購入者限定先行','전 회원 + CD 구매자 대상 선예매'],['全会員+CD購入者限定先行','전 회원 + CD 구매자 대상 선예매'],['全会員先行','전 회원 선예매'],['OFFICIAL FAN CLUB','공식 팬클럽'],['既存購入者向け先行販売','기존 예매자 선예매'],['ファンクラブ会員先行','팬클럽 회원 선예매'],['先行受付','선예매 접수'],['限定先行','한정 선예매'],['一般発売','일반 판매'],['抽選受付','추첨 접수'],['先着','선착순 접수'],['抽選','추첨'],['日本以外に在住','일본 외 거주'],['海外在住者','해외 거주자'],['海外在住','해외 거주자'],['国内在住','일본 거주자'],['受付終了','접수 종료'],['受付開始','접수 시작'],['全会員','전 회원'],['CD購入者','CD 구매자'],['先行','선예매'],['既存購入者','기존 예매자'],['公演','공연']];
+const TERMS:[string,string][]=[['初回生産限定BOX','초회생산한정BOX'],['初回生産限定盤','초회생산한정반'],['初回限定盤','초회한정반'],['通常盤','통상반'],['抽選応募券','추첨 응모권'],['特典共通','특전 공통'],['公式ヘルプ','공식 Help'],['海外送料','해외 배송비'],['海外配送','해외 배송'],['輸入関税・税金・手数料','수입 관세·세금·수수료'],['公式ファンクラブ','공식 팬클럽'],['公式ファンクラブ','공식팬클럽'],['一般発売','일반예매'],['一般発売','일반 예매'],['メンバーシップ先行購入','멤버십 선구매'],['メンバーシップ先行','멤버십 선예매'],['先行購入','선구매'],['全会員＋CD購入者限定先行','전 회원 + CD 구매자 대상 선예매'],['全会員+CD購入者限定先行','전 회원 + CD 구매자 대상 선예매'],['全会員先行','전 회원 선예매'],['OFFICIAL FAN CLUB','공식 팬클럽'],['既存購入者向け先行販売','기존 예매자 선예매'],['ファンクラブ会員先行','팬클럽 회원 선예매'],['先行受付','선예매 접수'],['限定先行','한정 선예매'],['一般発売','일반 판매'],['抽選受付','추첨 접수'],['先着','선착순 접수'],['抽選','추첨'],['日本以外に在住','일본 외 거주'],['海外在住者','해외 거주자'],['海外在住','해외 거주자'],['国内在住','일본 거주자'],['受付終了','접수 종료'],['受付開始','접수 시작'],['全会員','전 회원'],['CD購入者','CD 구매자'],['先行','선예매'],['既存購入者','기존 예매자'],['公演','공연'],
+ ['最速抽選先行','최속 추첨 선예매'],['最速先行','최속 선예매'],['抽選先行','추첨 선예매'],['先行抽選','선행 추첨'],['先着先行','선착순 선예매'],['先行発売','선행 판매'],['先行販売','선행 판매'],['プレオーダー','프리오더'],['プレリザーブ','프리리저브'],['年会費コース','연회비 코스'],['月会費コース','월회비 코스'],['年会員','연회원'],['月会員','월회원'],['モバイル会員','모바일 회원'],['有料会員','유료 회원'],['ファンクラブ','팬클럽'],['会員','회원'],['限定','한정'],['受付','접수'],['開始','시작'],['終了','종료'],['開催決定','개최 확정'],['出演決定','출연 확정'],['追加','추가'],['チケットトレード','티켓 트레이드'],['チケットぴあ','티켓피아'],['イープラス','e+'],['ローチケ','로치케'],['チケット','티켓'],['ぴあ','피아'],['情報','정보'],['まとめ','모음'],['当日券','당일권'],['ツアー','투어'],['ライブ','라이브'],['来日','일본 방문'],['コンサート','콘서트'],['ファンミーティング','팬미팅'],['ショーケース','쇼케이스'],['単独','단독'],['全国','전국'],['内韓公演','내한공연'],['内韓公演','내한 공연'],['初','첫'],['一般','일반'],['前売','예매'],['車椅子','휠체어석'],['スマチケ','스마치케'],['ファミリー席','패밀리석'],['見切れ席','시야 제한석'],['注釈付','시야 제한'],['日程','일정'],['フェスティバル','페스티벌'],
+ ['東京','도쿄'],['大阪','오사카'],['名古屋','나고야'],['福岡','후쿠오카'],['札幌','삿포로'],['横浜','요코하마'],['神戸','고베'],['京都','교토'],['広島','히로시마'],['仙台','센다이'],['埼玉','사이타마'],['千葉','지바'],['沖縄','오키나와'],['ソウル','서울'],['釜山','부산'],['新潟','니가타'],['愛知','아이치'],['兵庫','효고'],['大邱','대구'],['仁川','인천'],['大田','대전'],['光州','광주']];
 export function sourceLanguageFor(text:string,target:ContentLanguage):SourceLanguage|null{
  if(target==='ko'&&JA.test(text)&&(/[\u3040-\u30ff]/.test(text)||!KO.test(text)||(text.match(/[\u3400-\u9fff]/g)||[]).length>(text.match(/[가-힣]/g)||[]).length))return 'ja';if(target==='ja'&&KO.test(text))return 'ko';
  // Latin official names/work names remain recognizable. Translate descriptive multi-word English only.
  if(!JA.test(text)&&!KO.test(text)&&/[A-Za-z]{3,}\s+[A-Za-z]{3,}/.test(text))return 'en';
  return null;
 }
+/* 한 방향으로만 맞는 말: 일본어로 옮길 때 '내한'은 来韓, '예매'는 発売 */
+const ONE_WAY:Partial<Record<ContentLanguage,Record<string,string|null>>>={ja:{'내한공연':'来韓公演','내한 공연':'来韓公演','첫':'初の','일반':null,'예매':'発売','일본 방문':null,'e+':null,'추가':null,'정보':null,'모음':null,'피아':null},ko:{'内韓公演':null,'初':null,'前売':'예매'}};
 const TERM_PAIRS:Partial<Record<ContentLanguage,string[][]>>={};
-export function localizeTerms(text:string,target:ContentLanguage){let result=text;if(target==='ja')result=result.replace(/일반\s*예매일?/g,'一般発売').replace(/티켓\s*오픈일?/g,'発売日');const pairs=TERM_PAIRS[target]||=TERMS.map(([ja,ko])=>target==='ko'?[ja,ko]:[ko,ja]).sort((a,b)=>b[0].length-a[0].length);for(const[from,to]of pairs)result=result.split(from).join(to);return result;}
+export function localizeTerms(text:string,target:ContentLanguage){let result=text;if(target==='ja')result=result.replace(/일반\s*예매일?/g,'一般発売').replace(/티켓\s*오픈일?/g,'発売日');if(target==='ko')result=result.replace(ORDINAL,'$1차 ');const pairs=TERM_PAIRS[target]||=TERMS.map(([ja,ko])=>target==='ko'?[ja,ko]:[ko,ja]).flatMap(([from,to])=>{const o=ONE_WAY[target]?.[from];return o===null?[]:[[from,o||to]];}).sort((a,b)=>b[0].length-a[0].length);for(const[from,to]of pairs)if(result.includes(from))result=target==='ko'?joinKo(result,from,to):result.split(from).join(to);return result;}
+/* 한국어는 낱말을 띄어 쓴다: VAWS先行 → VAWS 선예매 */
+const ORDINAL=/(\d+)\s*次(?=\s*(?:プレ|先行|抽選|受付|[가-힣]))/g;
+function joinKo(text:string,from:string,to:string){const parts=text.split(from);return parts.reduce((left,right)=>left+(/[A-Za-z0-9가-힣]$/.test(left)?' ':'')+to+(/^[A-Za-z0-9가-힣\u3040-\u30ff\u3400-\u9fff]/.test(right)?' ':'')+right);}
+/** 번역기가 없을 때: 구절 하나가 통째로 옮겨질 때만 바꾼다. 아는 낱말만 갈아 끼우면 「ぴあ最速추첨선예매」 같은 어느 나라 말도 아닌 글이 된다. */
+export function wholeTerms(text:string,target:ContentLanguage){const rest=target==='ko'?/[\u3040-\u30ff\u3400-\u9fff]/:/[가-힣]/;
+ const all=localizeTerms(text,target);if(!rest.test(all))return all;
+ return text.split(/(\s*[·/|｜【】\[\]()（）<>＜＞≪≫〈〉「」『』:：,、+＋&＆"“”\n]+\s*|\s+[-–—]\s+)/).map(part=>{if(!rest.test(part))return part;const done=localizeTerms(part,target);return rest.test(done)?part:done;}).join('');}
 /** Quoted work spans (「…」, 『…』, “…”, ‘…’, "…") are kept verbatim, conservatively: 1–40 chars, no line break, no nested quotes and no
  *  sentence punctuation (。、，,), no edge whitespace, and ‘…’/"…" not glued to Latin letters (rock’n’roll, 5" x 7"). New titles
  *  need no dictionary: the quote marks are the signal. */
@@ -83,25 +94,25 @@ export function resolveNames(text:string,target:ContentLanguage,artists:DisplayA
 }
 export async function translateContent(text:string,target:ContentLanguage,translatorFor:(source:SourceLanguage)=>Promise<DeviceTranslator|null>,artists:DisplayArtist[]=[],works:string[]=[]):Promise<{text:string;method:'names'|'terms'|'device'|'original'}>{
  works=[...works,...quotedWorks(text)];
- const named=resolveNames(text,target,artists,works),terms=shieldWorks(named,works,artists,x=>localizeTerms(x,target)),source=sourceLanguageFor(terms,target);
+ const named=resolveNames(text,target,artists,works),terms=shieldWorks(named,works,artists,x=>localizeTerms(x,target)),whole=shieldWorks(named,works,artists,x=>wholeTerms(x,target)),source=sourceLanguageFor(terms,target);
  const exactIdentity=artists.find(a=>[a.name,a.nameOriginal,a.nameKo,a.nameJa].includes(text.trim()));
  // Do not translate a Latin official brand or a verified target name again.
  if(exactIdentity)return{text:terms,method:terms!==text?'names':'original'};
- if(!source)return{text:terms,method:terms!==text?'terms':'original'};
+ if(!source)return{text:whole,method:whole!==text?'terms':'original'};
  const index=nameIndex(artists),identities=index[target==='ko'?'koIds':'jaIds']||=artists.flatMap(a=>{const targetName=(target==='ko'?a.nameKo:a.nameJa)||nameReading(a.name,target);return [targetName||a.name,...[a.name,a.nameOriginal].filter(x=>x&&/^[\x20-\x7e]+$/.test(x))].filter((x):x is string=>!!x);});
- const protectedText=protectContent(terms,target,[...identities,...works]),translator=await translatorFor(source);if(!translator)return{text:terms,method:terms!==text?'terms':'original'};
+ const protectedText=protectContent(terms,target,[...identities,...works]),translator=await translatorFor(source);if(!translator)return{text:whole,method:whole!==text?'terms':'original'};
  // The model NEVER sees literal placeholders. Reassemble protected values ourselves,
  // so even a model that deletes/duplicates/reorders tokens cannot corrupt prices, dates or brands.
  const parts=protectedText.prepared.split(/(ZXQ\d+QXZ)/g),out:string[]=[];let translated=false;
  for(const part of parts){const marker=part.match(/^ZXQ(\d+)QXZ$/);if(marker){out.push(protectedText.literals[Number(marker[1])]);continue;}
   if(!part||!sourceLanguageFor(part,target)){out.push(part);continue;}const leading=part.match(/^\s*/)?.[0]||'',trailing=part.match(/\s*$/)?.[0]||'';
-  const value=await translator.translate(part.trim());if(!value?.trim())return{text:terms,method:terms!==text?'terms':'original'};out.push(leading+value.trim()+trailing);translated=true;
+  const value=await translator.translate(part.trim());if(!value?.trim())return{text:whole,method:whole!==text?'terms':'original'};out.push(leading+value.trim()+trailing);translated=true;
  }
  const result=out.join('');return{text:result,method:translated?'device':result!==text?'terms':'original'};
 }
 const ROUTES=new Set(['','concerts','concert','news','goods','release','artists','artist','chart','fanclub','guide','track']);
 const EXCLUDE='script,style,svg,canvas,textarea,input,code,pre,kbd,time,[contenteditable],.sr-only,.blind,[aria-hidden="true"],[data-content-original],[data-content-original-work],.crow-main>b,.rcard-title,.lc-server-clock,[data-ticket-countdown],[data-until],.ph-text,.ph-cover,.datebox,.assist-local,.assist-tools,#pdpAssist,#pdpCheck details,[data-source-text],[data-source-translation],[data-content-reading-note],.cmt-list,.cmt-form,.qna-list,.mini-list';
-const STORE='lilac.public-content.v9';
+const STORE='lilac.public-content.v10';
 export function installContentLocalization(options:{locale:()=>ContentLanguage;root:HTMLElement;controls:()=>HTMLElement|null;identities?:()=>DisplayArtist[];fetch?:typeof fetch;factory?:Factory;storage?:Storage|null}){
  const owner=Symbol.for('lilac.content-localization');const controlledRoot=options.root as HTMLElement&{[key:symbol]:{destroy:()=>void}|undefined};controlledRoot[owner]?.destroy();
  const request=options.fetch||fetch,factory=options.factory||(globalThis as unknown as{Translator?:Factory}).Translator;

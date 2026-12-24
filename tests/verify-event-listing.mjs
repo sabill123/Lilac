@@ -1,0 +1,18 @@
+/* 공연 목록의 이름·상태·중복 */
+import assert from 'node:assert/strict';import { eventTitle } from '../backend/lib/live/event-title.mjs';import { mergeTours } from '../backend/lib/live/vendors-extra.mjs';import * as jp from '../backend/lib/live/tickets-jp.mjs';
+const T = [['2027年3月17日(水)「CANDY TUNE 南なつ 生誕祭 2027」開催決定！年会費コース会員限定先行受付開始！', 'CANDY TUNE 南なつ 生誕祭 2027'], ['CANDY TUNE チケット情報まとめ', 'CANDY TUNE'], ['SEKAI NO OWARI ARENA TOUR 2027「Thunder」 開催決定！', 'SEKAI NO OWARI ARENA TOUR 2027「Thunder」'], ['「ユニ春！ライブ 2027 CUTIE STREET at UNIVERSAL STUDIOS JAPAN」出演決定！FC先行開始！', 'ユニ春！ライブ 2027 CUTIE STREET at UNIVERSAL STUDIOS JAPAN'], ['「Lienel New Year Party 〜あけおめ2027〜」チケットトレード情報！', 'Lienel New Year Party 〜あけおめ2027〜'], ['【モバイル会員先行受付】乃木坂46 CENTRAL MUSIC & ENTERTAINMENT FESTIVAL 2027', '乃木坂46 CENTRAL MUSIC & ENTERTAINMENT FESTIVAL 2027'], ['Vaundy JAPAN ARENA TOUR 2027-2028', 'Vaundy JAPAN ARENA TOUR 2027-2028'], ['Mrs. GREEN APPLE Ringo Jam Tour “SHADOWS”', 'Mrs. GREEN APPLE Ringo Jam Tour “SHADOWS”'], ['アイドル決定戦 2027', 'アイドル決定戦 2027'], ['BEST OF YEAR 決定版ライブ', 'BEST OF YEAR 決定版ライブ']];
+for (const [a, b] of T) assert.equal(eventTitle(a, { artist: 'X' }), b);
+assert.equal(eventTitle('Vaundy ART Work Studio Members', { artist: 'Vaundy', club: 'Vaundy ART Work Studio Members' }), 'Vaundy');
+const row = (o) => ({ artistId: 'aimyon', direction: 'kr-abroad', title: 'あいみょん', startDate: '2027-02-06', endDate: '2027-04-29', venue: 'ぴあアリーナMM', status: 'onsale', url: 'https://a', ...o });
+let m = mergeTours([row({ provider: 'pia', status: 'soldout', url: 'https://p' }), row({ provider: 'eplus' })]); assert.equal(m.length, 1); assert.equal(m[0].provider, 'eplus', '살 수 있는 예매처가 대표'); assert.equal(m[0].alsoAt[0].status, 'soldout');
+assert.equal(mergeTours([row({ provider: 'eplus' }), row({ provider: 'eplus', url: 'https://b' })]).length, 2); assert.equal(mergeTours([row({ provider: 'eplus' }), row({ provider: 'pia', endDate: '2027-05-01' })]).length, 2); assert.equal(mergeTours([row({ provider: 'eplus', title: 'FANMEETING' }), row({ provider: 'pia', title: '単独公演' })]).length, 2);
+assert.equal(mergeTours([row({ provider: 'eplus', venue: 'クロコくんホール (日本ガイシホール)' }), row({ provider: 'pia', venue: 'クロコくんホール' })]).length, 1);
+for (const [t, st] of [['予定枚数終了', 'soldout'], ['予定枚数終了 ~2026/12/25(金) 23:59', 'soldout'], ['完売', 'soldout'], ['発売前', 'upcoming'], ['2027年1月発売予定', 'upcoming'], ['受付中', 'onsale'], ['受付終了', 'closed'], ['', 'unknown']]) assert.equal(jp.jpStatus(t), st, t);
+/* 같은 날 같은 곳의 같은 행사 */
+const { mergeSameFestival } = await import('../backend/lib/live/festivals.mjs');
+const fest = (title, o = {}) => ({ title, country: 'JP', startDate: '2027-04-09', endDate: '2027-04-09', venue: 'ふもとっぱら', links: [{ provider: 'eplus', url: 'https://e/' + encodeURIComponent(title) }], status: null, ...o });
+let g = mergeSameFestival([fest('GO OUT JAMBOREE 2027 入場券+オートキャンプ'), fest('GO OUT JAMBOREE 2027 入場券+区画キャンプサイト'), fest('GO OUT JAMBOREE 2027', { status: 'onsale' })]);
+assert.equal(g.length, 1); assert.equal(g[0].title, 'GO OUT JAMBOREE 2027'); assert.equal(g[0].links.length, 3, '예매 링크는 모두 남는다'); assert.equal(g[0].status, 'onsale');
+assert.equal(mergeSameFestival([fest('■ロックンロールサーカス2027 DAY1■'), fest('●ロックンロールサーカス2027 DAY1●')]).length, 1);
+for (const pair of [[fest('IROCKS 2027 DAY1'), fest('IROCKS 2027 DAY2')], [fest('GREENROOM FESTIVAL 2027'), fest('GREENROOM FESTIVAL 2027', { startDate: '2027-05-22' })], [fest('ALPHA ROCK FES'), fest('BRAVO ROCK FES')], [fest('GREENROOM FESTIVAL', { venue: null }), fest('GREENROOM FESTIVAL 2027', { venue: null })]]) assert.equal(mergeSameFestival(pair).length, 2, pair[1].title);
+console.log('PASS event listing');

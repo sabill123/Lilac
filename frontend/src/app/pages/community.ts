@@ -1,3 +1,4 @@
+import { nameHit } from '../find-name';
 import {notices} from '../pilot/common';
 /* 커뮤니티 — 팬들이 흩어진 정보를 나누는 게시판.
    Lilac 은 예매·가입·결제를 대신하지 않는다. 이 화면은 팬끼리 방법·후기·질문·번역을 주고받는 곳이다.
@@ -24,7 +25,7 @@ import { rich, readMinutes } from '../rich';
 import { mountEditor } from './editor';
 import '../community-artist.css';
 
-interface GArtist { id: string; name: string; nameOriginal?: string | null; nameKo?: string | null; nameJa?: string | null; origin?: string; photo?: string | null; artwork?: string | null; chartHits?: number }
+interface GArtist { searchNames?: string[]; id: string; name: string; nameOriginal?: string | null; nameKo?: string | null; nameJa?: string | null; origin?: string; photo?: string | null; artwork?: string | null; chartHits?: number }
 interface Gal { id: string; kind: 'general' | 'artist'; artist?: GArtist }
 interface Board extends Gal { heads: string[]; posts?: number; bestMin: number }
 interface Thumb { src: string; w: number | null; h: number | null }
@@ -199,10 +200,9 @@ async function renderDir(root: HTMLElement, alive: () => boolean) {
   }
   const all: { id: string; artist: GArtist; posts: number; week: number }[] = r.items || [];
   let sort = 'hot';
-  const norm = (s: string) => s.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
   const paint = () => {
-    const q = norm((root.querySelector<HTMLInputElement>('#dirQ')!.value || '').trim());
-    let rows = q ? all.filter((x) => norm([x.artist.name, x.artist.nameOriginal, x.artist.nameKo, x.artist.nameJa].filter(Boolean).join(' ')).includes(q)) : all.slice();
+    const q = (root.querySelector<HTMLInputElement>('#dirQ')!.value || '').trim();
+    let rows = q ? all.filter((x) => nameHit(q, [x.artist.name, x.artist.nameOriginal, x.artist.nameKo, x.artist.nameJa], x.artist.searchNames)) : all.slice();
     if (sort === 'name') rows = rows.sort((a, b) => artistName(a.artist).localeCompare(artistName(b.artist)));
     root.querySelector('#dirN')!.textContent = ct('dir.count', { n: rows.length });
     const list = root.querySelector<HTMLElement>('#dirList')!;

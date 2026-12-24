@@ -1,3 +1,4 @@
+import { nameHit } from '../find-name';
 import {guide} from '../membership/guides';
 import {related} from '../pilot/common';
 import { safeExternal } from './_safety';
@@ -55,7 +56,7 @@ export async function renderArtists(root: HTMLElement, alive: () => boolean) {
   }
   const grid = root.querySelector<HTMLElement>('#aGrid')!;
   const paint = (q = '') => {
-    const rows = q ? items.filter((a) => norm(`${a.name} ${a.nameOriginal || ''}`).includes(norm(q))) : items;
+    const rows = q ? items.filter((a) => nameHit(q, [a.name, a.nameOriginal, a.nameKo, a.nameJa], a.searchNames)) : items;
     root.querySelector('#aCount')!.textContent = String(rows.length);
     grid.innerHTML = rows.length ? rows.map(artistCard).join('') : emptyState(t('empty.generic'));
   };

@@ -83,7 +83,7 @@ globalThis.fetch = async (url) => {
   calls.push({ q, hl: u.searchParams.get('hl') });
   return new Response(rss(CORPUS.filter((x) => x.on.some((t) => q.includes(t)))), { status: 200, headers: { 'content-type': 'application/rss+xml' } });
 };
-const api = createLiveService({ dbDir: dir, readJson: async (k, fb) => (k === 'artists' ? structuredClone(ARTISTS) : fb), getCharts: async () => null });
+const api = createLiveService({ dbDir: dir, guideRows: [], readJson: async (k, fb) => (k === 'artists' ? structuredClone(ARTISTS) : fb), getCharts: async () => null });
 /* 주기 작업처럼 force 로 한 번 갱신하고, 새 결과가 저장될 때까지 기다린다 */
 let lastUpdated = null;
 async function run(edition) {

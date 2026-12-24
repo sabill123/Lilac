@@ -32,7 +32,7 @@ const T = {
   ticketsAt: (d) => [`${dot(d)} 공식 페이지에서 확인했습니다.`, `${dot(d)} 公式ページで確認しました。`],
   sources: ['확인한 공식 페이지', '確認した公式ページ'],
   official: ['공식 가입 페이지 열기', '公式入会ページを開く'],
-  inApp: ['Lilac에서 입력 예시·후기 보기', 'Lilacで入力例・体験談を見る'],
+  inApp: ['Lilac에서 입력 예시·질문 보기', 'Lilacで入力例・質問を見る'],
   direct: (d) => [`${dot(d)} 공식 가입 화면에서 직접 확인했습니다.`, `${dot(d)} 公式入会画面で直接確認しました。`],
   full: (d) => [`${dot(d)} 공식 입회 안내 페이지를 열어 확인했습니다.`, `${dot(d)} 公式入会案内ページを開いて確認しました。`],
   excerpt: (d) => [`${dot(d)} 공식 페이지의 검색 발췌로 확인했습니다. 원문 전체는 열어 보지 못한 항목이 있습니다.`, `${dot(d)} 公式ページの検索抜粋で確認しました。全文を確認できていない項目があります。`],
@@ -48,7 +48,7 @@ const head = ({ lang, title, desc, url, alt, ld }) => `<!doctype html><html lang
 const top = (lang, j, altUrl) => `<div class="w"><header class="top"><a class="logo" href="/">LILAC<i>.</i></a><a class="lang" hreflang="${j ? 'ko' : 'ja'}" lang="${j ? 'ko' : 'ja'}" href="${esc(altUrl)}">${T.lang[j]}</a></header>`;
 function planHtml(p, j) {
   const tax = p.tax && T.tax[p.tax] ? `<span class="tag">${T.tax[p.tax][j]}</span>` : '';
-  return `<div class="plan"><div class="ph"><b>${esc(p.title[j])}${p.monthly ? `<span class="tag">${T.monthly[j]}</span>` : ''}</b><span class="price">${esc(p.price)}${tax}</span></div>${p.note?.[j] ? `<p>${esc(p.note[j])}</p>` : ''}${p.conflict ? `<p class="warn">${T.conflict[j]}</p>` : ''}<dl>${p.pay?.[j] ? `<dt>${T.pay[j]}</dt><dd>${esc(p.pay[j])}</dd>` : ''}${p.renew?.[j] ? `<dt>${T.renew[j]}</dt><dd>${esc(p.renew[j])}</dd>` : ''}</dl></div>`;
+  return `<div class="plan"><div class="ph"><b>${esc(p.title[j])}${p.monthly && !/월|月/.test(p.title[j]) ? `<span class="tag">${T.monthly[j]}</span>` : ''}</b><span class="price">${esc(p.price)}${tax}</span></div>${p.note?.[j] ? `<p>${esc(p.note[j])}</p>` : ''}${p.conflict ? `<p class="warn">${T.conflict[j]}</p>` : ''}<dl>${p.pay?.[j] ? `<dt>${T.pay[j]}</dt><dd>${esc(p.pay[j])}</dd>` : ''}${p.renew?.[j] ? `<dt>${T.renew[j]}</dt><dd>${esc(p.renew[j])}</dd>` : ''}</dl></div>`;
 }
 export function guidePage({ id, g, checked, direct }, j, others) {
   const lang = j ? 'ja' : 'ko', url = pathOf(lang, id), alt = { ko: pathOf('ko', id), ja: pathOf('ja', id) };

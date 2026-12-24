@@ -13,7 +13,7 @@ function load(file, globals = {}, modules = {}) {
   modules['../pilot/agenda']={addButton:()=>'',journal:()=>'',drawAgenda:()=>{}};
   const js = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const exports = {};
-  vm.runInNewContext(js, { exports, require: (name) => { if(name==='./name-reading')return load('frontend/src/app/name-reading.ts'); if (!(name in modules)) throw new Error(`Unmocked import ${name}`); return modules[name]; }, URL, console: { error() {} }, ...globals });
+  vm.runInNewContext(js, { exports, require: (name) => { if(name==='./name-reading')return load('frontend/src/app/name-reading.ts'); if(name==='../find-name')return load('frontend/src/app/find-name.ts');if(name==='../membership/guides'&&!(name in modules))return {reviewed:{}}; if (!(name in modules)) throw new Error(`Unmocked import ${name}`); return modules[name]; }, URL, console: { error() {} }, ...globals });
   return exports;
 }
 const safety = load('frontend/src/app/pages/_safety.ts');

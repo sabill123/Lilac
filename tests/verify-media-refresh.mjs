@@ -177,7 +177,7 @@ try {
       ];
       const catalog = { artists: { 'm-lk': { tracks: [{ title: '爆裂愛してる', album: 'LOVE ENG!NE' }] }, vaundy: { tracks: [{ title: '怪獣の花唄', album: 'strobo' }] } } };
       const readJson = async (k, fallback) => (k === 'artists' ? artists : k === 'catalog' ? catalog : fallback);
-      const api = createLiveService({ dbDir: dir, readJson, getCharts: async () => ({}) });
+      const api = createLiveService({ dbDir: dir, guideRows: [], readJson, getCharts: async () => ({}) });
       const asked = [];
       globalThis.fetch = async (u) => {
         const s = String(u); asked.push(s);

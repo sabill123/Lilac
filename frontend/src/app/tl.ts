@@ -41,7 +41,7 @@ function dateFace(c: Concert) {
   const wd = d ? new Intl.DateTimeFormat(ja ? 'ja-JP' : 'ko-KR', { weekday: 'short', timeZone: 'Asia/Seoul' }).format(new Date(`${d}T00:00:00+09:00`)) : '';
   const md = d ? `${Number(d.slice(5, 7))}.${Number(d.slice(8, 10))}` : (ja ? '日程未定' : '일정 미정');
   const multi = c.endDate && c.endDate !== c.startDate && /^\d{4}-\d{2}-\d{2}$/.test(c.endDate) ? `~ ${Number(c.endDate.slice(5, 7))}.${Number(c.endDate.slice(8, 10))}` : '';
-  return `<span class="datebox" aria-hidden="true"><em>${esc(d.slice(0, 4))}</em><b>${esc(md)}</b><span>${esc([wd, multi].filter(Boolean).join(' '))}</span><i>${esc(cityName(c.city) || c.venue || '')}</i></span>`;
+  return `<span class="datebox" aria-hidden="true"><em>${esc(d.slice(0, 4))}</em><b>${esc(md)}</b><span>${esc([wd, multi].filter(Boolean).join(' '))}</span><i>${esc(c.saleScope?.length && (c.venueCount || 0) > 1 ? c.saleScope.map(cityName).join('·') : cityName(c.city) || c.venue || '')}</i></span>`;
 }
 /* 날짜 칸을 아래에 깔고 포스터를 위에 — 포스터가 깨지면(onerror로 지워지면) 날짜 칸이 보인다 */
 export function posterFace(c: Concert) {
@@ -169,7 +169,7 @@ export function heroHtml(list: Concert[], kicker: (c: Concert) => string[]) {
     concertRegistry.set(c.id, c);
     const sub = [whenOf(c), placeOf(c)].filter(Boolean).join(' · ');
     return `<li class="tl-hero-slide${i === 0 ? ' is-active' : ''}" data-i="${i}" aria-hidden="${i !== 0}">
-      <a class="tl-hero-link" href="${concertHref(c)}" data-concert="${esc(c.id)}" data-poster="${esc(safeImage(c.poster))}" tabindex="${i === 0 ? 0 : -1}">
+      <a class="tl-hero-link" href="${concertHref(c)}" data-concert="${esc(c.id)}" data-poster="${esc(safeImage(c.poster))}"${c.posterKind === 'artist' ? ' data-poster-artist' : ''} tabindex="${i === 0 ? 0 : -1}">
         <div class="tl-hero-text"><p class="tl-hero-kicker">${kicker(c).map((k, j) => (j === 0 ? `<b>${esc(k)}</b>` : `<span>${esc(k)}</span>`)).join('<span aria-hidden="true">·</span>')}</p>
           <strong class="tl-hero-title">${esc(c.title)}</strong><span class="tl-hero-sub">${esc(sub)}</span></div>
         ${safeImage(c.poster) ? `<div class="tl-hero-poster">${tlImg(c.poster, '')}</div>` : ''}
@@ -211,7 +211,7 @@ export function bindHero(scope: HTMLElement, alive: () => boolean) {
       const a = slides[k].querySelector<HTMLElement>('.tl-hero-link');
       const src = a?.dataset.poster;
       if (!a || !src) continue;
-      const tone = await posterTone(src);
+      const tone = await posterTone(src, 2, a.hasAttribute('data-poster-artist'));
       if (tone) { a.style.setProperty('--c', tone.bg); a.classList.toggle('is-light', tone.light); }
     }
   })();
@@ -219,7 +219,7 @@ export function bindHero(scope: HTMLElement, alive: () => boolean) {
 
 /* 포스터 평균색 → 배너 바탕. 흰 글자가 읽히게 너무 밝으면 어둡게 누른다(명도 상한) */
 const toneCache = new Map<string, Promise<{ bg: string; light: boolean } | null>>();
-export function posterTone(src: string, tries = 2): Promise<{ bg: string; light: boolean } | null> {
+export function posterTone(src: string, tries = 2, artistPhoto = false): Promise<{ bg: string; light: boolean } | null> {
   if (!toneCache.has(src)) toneCache.set(src, new Promise<{ bg: string; light: boolean } | null>((resolve) => {
     const im = new Image();
     im.crossOrigin = 'anonymous';
@@ -240,17 +240,17 @@ export function posterTone(src: string, tries = 2): Promise<{ bg: string; light:
         resolve({ bg: `rgb(${Math.round(r * k)} ${Math.round(g * k)} ${Math.round(b * k)})`, light: false });
       } catch { resolve(null); }
     };
-    /* 공식 사진은 줄인 판으로 색만 읽고, 줄인 판이 없는 포스터는 중계한 원본으로 읽는다 */
+    /* 줄인 판은 확인된 아티스트 공식 사진에만 있다. 행사 포스터는 처음부터 중계한 원본으로 읽는다(없는 줄인 판을 부르면 매번 403) */
     const proxied = `/api/live/img?u=${encodeURIComponent(src)}`, small = photoSrc(src, 160);
     im.onerror = () => { if (im.src.endsWith(proxied)) resolve(null); else im.src = proxied; };
-    im.src = small.startsWith('/api/live/img') ? small : proxied;
+    im.src = artistPhoto && small.startsWith('/api/live/img') ? small : proxied;
   }).then(async (tone) => {
     /* 실패(프록시 혼잡 503 등)는 기억하지 않는다 — 잠시 뒤 한 번 더 */
     if (tone) return tone;
     toneCache.delete(src);
     if (tries <= 1) return null;
     await new Promise((r) => setTimeout(r, 1200));
-    return posterTone(src, tries - 1);
+    return posterTone(src, tries - 1, artistPhoto);
   }));
   return toneCache.get(src)!;
 }

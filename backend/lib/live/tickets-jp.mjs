@@ -28,11 +28,12 @@ function kindOf(title) {
   return 'concert';
 }
 
-function jpStatus(txt) {
+export function jpStatus(txt) {
   if (!txt) return 'unknown';
   if (/受付中|販売中|発売中|販売期間中|抽選受付中/.test(txt)) return 'onsale';
+  /* 「予定枚数終了」는 매진이다. '予定'만 보고 발매 예정으로 읽지 않는다 */
+  if (/予定枚数終了|完売|売切|SOLD\s*OUT/i.test(txt)) return 'soldout';
   if (/発売前|受付前|予定/.test(txt)) return 'upcoming';
-  if (/予定枚数終了|完売|売切/.test(txt)) return 'soldout';
   if (/終了/.test(txt)) return 'closed';
   return 'unknown';
 }

@@ -81,8 +81,9 @@ export async function renderHowto(root: HTMLElement, alive: () => boolean, sub?:
 }
 
 /* 아티스트 화면에 붙이는 상자: 그 아티스트의 가입·예매 방법을 팬 글에서 찾는 창구 */
-export function howtoBox(a: { id?: string | null; name: string; nameKo?: string | null; nameJa?: string | null; origin?: string | null }, fanclub?: string | null, { compact = false } = {}) {
-  const own = a.id ? sortSources(sourcesForArtist(a.id)).slice(0, compact ? 2 : 4) : [];
+export function howtoBox(a: { id?: string | null; name: string; nameKo?: string | null; nameJa?: string | null; origin?: string | null }, fanclub?: string | null, { compact = false, officialOnly = false } = {}) {
+  /* 가입 가이드 안에서는 공식 자료만 보여 준다. 개인 글과 후기 검색은 자료실·게시판에 둔다 */
+  const own = a.id ? sortSources(sourcesForArtist(a.id)).filter((x) => !officialOnly || x.kind === 'official').slice(0, compact ? 2 : 4) : [];
   const qs = artistQueries(a, fanclub);
   const mine = qs.filter((x) => x.lang === (ja() ? 'ja' : 'ko')).slice(0, compact ? 1 : 2);
   const other = qs.filter((x) => x.lang !== (ja() ? 'ja' : 'ko')).slice(0, 1);
@@ -90,7 +91,7 @@ export function howtoBox(a: { id?: string | null; name: string; nameKo?: string 
   return `<section class="hwb${compact ? ' is-compact' : ''}" aria-label="${esc(L('가입·예매 자료', '入会・チケット情報'))}">
     <div class="hwb-head"><h2>${esc(L('가입·예매 자료', '入会・チケット情報'))}</h2><a class="more" href="#/howto/${dir}">${esc(L('전체 보기', 'すべて見る'))}</a></div>
     ${own.length ? `<ul class="src-list">${own.map(sourceCard).join('')}</ul>` : ''}
-    <details class="hw-details" ${own.length ? '' : 'open'}><summary>${L('관련 글 검색','関連記事を検索')}</summary>${[...mine, ...other].map(x=>searchRow(x.q,x.lang)).join('')}</details>
+    ${officialOnly ? '' : `<details class="hw-details" ${own.length ? '' : 'open'}><summary>${L('관련 글 검색','関連記事を検索')}</summary>${[...mine, ...other].map(x=>searchRow(x.q,x.lang)).join('')}</details>`}
     ${a.id && !compact ? `<a class="hwb-board" href="#/community/${encodeURIComponent(a.id)}?head=info">${icon('i-users', 'ic xs')}${esc(L('게시판 정보글', '掲示板の情報投稿'))}${icon('i-chev-r', 'ic xs')}</a>` : ''}
   </section>`;
 }

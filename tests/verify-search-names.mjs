@@ -1,0 +1,33 @@
+/* 다른 이름으로 팀 찾기: 별칭 수집의 신원 대조, 검색 점수, 화면 쪽 이름 비교, 제목 판정 */
+import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';import ts from '../frontend/node_modules/typescript/lib/typescript.js';
+import { collectAliases, nameScore, usableAlias, aliasNorm } from '../backend/lib/live/search-aliases.mjs';
+import { nameInTitle } from '../backend/lib/live/http.mjs';import { soundsSame } from '../backend/lib/live/artist-info.mjs';
+const E = (id, d, labels, al = [], ko = null, ja = null) => ({ id, descriptions: { en: { value: d } }, labels: Object.fromEntries(labels.map((v, i) => [i, { value: v }])), aliases: { ko: al.map((value) => ({ value })) }, sitelinks: { ...(ko && { kowiki: { title: ko } }), ...(ja && { jawiki: { title: ja } }) } });
+const DB = { Q1: E('Q1', 'Japanese rock band', ['back number'], ['バックナンバー'], 'Back number', 'Back number'), Q2: E('Q2', 'South Korean boy band', ['EXO'], ['엑소']), Q3: E('Q3', 'South Korean singer and actor', ['Doh Kyung-soo', '도경수'], ['D.O.'], '도경수'), Q4: E('Q4', 'South Korean boy band', ['SEVENTEEN'], ['세븐틴', 'セブチ']), Q5: E('Q5', 'federal subject of Russia', ['トゥバ', 'Tuva']) };
+const RD = { 'Back number': ['백 넘버', '清水依与吏', 'ある未来: より', 'Back number의 수상 목록'], 도경수: ['디오 (1993년)', '마이 (팬덤)'] };
+let fail = '', asked = [];
+const fetchJson = async (u) => { asked.push(u); const url = new URL(u), p = url.searchParams, a = p.get('action'); if (fail && u.includes(fail)) throw Error('down');
+  if (a === 'wbgetentities') return { entities: Object.fromEntries(p.get('ids').split('|').map((q) => [q, DB[q] || { missing: '' }])) };
+  if (a === 'wbsearchentities') return { search: p.get('search') === 'SEVENTEEN' ? [{ id: 'Q9', description: 'American magazine', match: { text: 'SEVENTEEN' } }, { id: 'Q4', description: 'South Korean boy band', match: { text: 'SEVENTEEN' } }] : [] };
+  const titles = (p.get('titles') || '').split('|');
+  if (p.get('prop') === 'redirects') return { query: { pages: Object.fromEntries(titles.map((t, i) => [i, { title: t, redirects: (RD[t] || []).map((title) => ({ title })) }])) } };
+  return { query: { pages: Object.fromEntries(titles.map((t, i) => [i, { title: t, pageprops: { wikibase_item: { 도경수: 'Q3', トゥバ: 'Q5' }[t], ...(t === 'SEVENTEEN' ? { disambiguation: '' } : {}) } }])) } }; };
+const wd = (q) => ({ wikidata: { url: `https://www.wikidata.org/wiki/${q}` } });
+const rows = [{ id: 'bn', name: 'back number', links: wd('Q1') }, { id: 'do', name: 'D.O.', nameOriginal: '도경수', links: wd('Q2') }, { id: 'name:seventeen', name: 'SEVENTEEN', nameOriginal: 'SEVENTEEN' }, { id: 'tuva', name: 'トゥバ' }];
+const got = await collectAliases(rows, { fetchJson, pauseMs: 0 });
+assert.ok(got.get('bn').names.includes('백 넘버')); assert.ok(!got.get('bn').names.some((x) => /수상|:/.test(x)));
+assert.equal(got.get('do').qid, 'Q3', '명단에 붙은 남의 번호(EXO)는 버리고 이름으로 다시 찾는다'); assert.ok(got.get('do').names.includes('디오')); assert.ok(!got.get('do').names.includes('엑소'));
+assert.ok(got.get('name:seventeen').names.includes('セブチ'), '동음이의 이름은 음악가로 설명되는 항목만'); assert.deepEqual(got.get('tuva').names, [], '음악가가 아닌 동음이의는 쓰지 않는다');
+fail = 'wikidata.org'; assert.equal((await collectAliases([rows[0]], { fetchJson, pauseMs: 0 })).size, 0, '못 읽었으면 없음으로 남기지 않는다'); fail = '';
+assert.equal(usableAlias('마이 (팬덤)'), null); assert.equal(aliasNorm('アイヴ'), aliasNorm('アイブ'));
+const al = got.get('bn').names;
+assert.equal(nameScore('백넘버', ['back number'], al), 5); assert.equal(nameScore('backnumber', ['back number'], al), 6); assert.equal(nameScore('IU', ['Crush', '아이유'], ['IU']), 5);
+assert.equal(nameScore('iu', ['BIUTIFUL']), 0, '두 글자 로마자는 낱말 앞에서만'); assert.ok(nameScore('에스파 콘서트', ['aespa'], ['에스파']) >= 3); assert.equal(nameScore('사랑', ['aespa'], ['에스파']), 0); assert.equal(nameScore('', ['aespa']), 0);
+assert.ok(soundsSame('스노우맨', 'Snow Man')); for (const [a, b] of [['세븐틴', 'Vaundy'], ['유우리', 'WOODZ'], ['트와이스', 'DISH//'], ['콘서트', 'Gen Hoshino']]) assert.ok(!soundsSame(a, b), a + ' ≠ ' + b);
+assert.ok(!nameInTitle('Just DO JAZZ', 'D.O.')); assert.ok(nameInTitle('2027 D.O. ASIA TOUR', 'D.O.')); assert.ok(nameInTitle('IOI CONCERT', 'I.O.I'));
+const out = {}; vm.runInNewContext('(function(exports){' + ts.transpileModule(fs.readFileSync(new URL('../frontend/src/app/find-name.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText + '})')(out);
+for (const s of ['アイヴ', 'Mrs. GREEN APPLE', '백 넘버', 'スキズ', '=LOVE', 'セブンティーン']) assert.equal(out.foldName(s), aliasNorm(s), '화면과 서버의 이름 비교가 같다');
+assert.ok(out.nameHit('즛토마요', ['ずっと真夜中でいいのに。'], ['즛토마요'])); assert.ok(out.nameHit('vaundy premium', ['Vaundy', 'Vaundy OFFICIAL FAN CLUB premium'])); assert.ok(!out.nameHit('에스', ['Vaundy'], ['바운디'])); assert.ok(out.nameHit('', []));
+/* 사용자가 친 검색어는 밖으로 나가지 않는다 */
+assert.ok(!/collectAliases\(\s*(?:query|q)\b/.test(fs.readFileSync(new URL('../backend/lib/live/service.mjs', import.meta.url), 'utf8')));
+console.log('PASS search names');

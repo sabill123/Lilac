@@ -32,7 +32,7 @@ function countdown(s:TicketSaleState):{text:string;tone:'count'|'note'}{
  return{text:L('실제 접수는 원문 확인','受付状況は原文で確認'),tone:'note'};
 }
 function phaseLabel(st:TicketSaleState):string{
- return st.reason==='open_time_unknown'?L('마감 예정','締切予定'):st.phase==='upcoming'?L('오픈까지','発売まで'):st.phase==='closed'?L('접수 마감 시각 지남','受付締切時刻を経過'):st.phase==='open'?L('오픈 시각 지남','発売時刻を経過'):L('시각 확인 필요','日時は要確認');
+ return st.reason==='open_time_unknown'?L('마감 예정','締切予定'):st.phase==='upcoming'?L('오픈까지','発売まで'):st.phase==='closed'?L('접수 마감 시각 지남','受付締切時刻を経過'):st.phase==='open'?(st.msUntilClose!==null?L('공고상 접수 기간','告知上の受付期間'):L('오픈 후 · 마감 미확인','発売後・締切未確認')):L('시각 확인 필요','日時は要確認');
 }
 const WD={ko:['일','월','화','수','목','금','토'],ja:['日','月','火','水','木','金','土']};
 function dateCell(ms:number|null):string{
