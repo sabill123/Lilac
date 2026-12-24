@@ -41,8 +41,6 @@ export type Guide = {
   caution?: Text;
   /* 가입과 별개인 티켓 신청 조건(해외 거주자 기준). 공식 문구로 확인한 것만 */
   tickets?: { items: Text[]; checked: string; sources: string[] };
-  /* 이용자 제보. 공식 안내와 섞지 않는다. match=공식 안내와 일치, part=일부만 확인, open=공식 확인 안 됨 */
-  reports?: { text: Text; url: string; at: string; state: 'match' | 'part' | 'open' }[];
 };
 /* 입회금만 따로 적힌 줄은 대표 금액이 아니다(「성시경 1,100円」처럼 연회비로 읽힌다). 회비 줄을 대표로 쓴다 */
 export const isJoinFee = (p: Plan) => /^(입회금|入会金)/.test(p.title[0]) || /^入会金/.test(p.title[1]);
