@@ -89,13 +89,13 @@ export function mountEditor(host: HTMLElement, o: EditorOpts) {
     <div class="ed-body rt pd-body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="${L('본문', '本文')}" data-ph="${esc(L('공식 페이지에서 본 것, 직접 해 본 순서, 실제 결제 금액을 적어 주세요.', '公式ページで確認したこと、実際の手順、決済金額を書いてください。'))}"></div>
     <div class="ed-preview rt pd-body" hidden aria-live="polite"></div>
     <div class="ed-tpl"><span>${L('틀 불러오기', 'テンプレート')}</span>${TEMPLATES.map((t) => `<button type="button" class="ed-chip" data-tpl="${t.id}">${L(t.ko, t.ja)}</button>`).join('')}</div>
-    <div class="ed-meta">
+    <details class="ed-more"><summary>${L('태그·출처·거주 국가 적기(선택)', 'タグ・出典・居住国を書く(任意)')}</summary><div class="ed-meta">
       <label>${L('태그', 'タグ')}<input name="tags" maxlength="80" placeholder="${L('쉼표로 구분 · 5개까지', 'カンマ区切り・5個まで')}" autocomplete="off"></label>
       <label>${L('시리즈', 'シリーズ')}<input name="series" maxlength="40" placeholder="${L('이어지는 글을 묶는 이름', '連載をまとめる名前')}" autocomplete="off"></label>
       <label>${L('거주 국가', '居住国')}<select name="region"><option value="">${L('적지 않음', '記載しない')}</option><option value="kr">${L('한국', '韓国')}</option><option value="jp">${L('일본', '日本')}</option><option value="etc">${L('그 외', 'その他')}</option></select></label>
       <label>${L('확인한 날', '確認日')}<input type="date" name="checked" max="${today}"></label>
       <label class="ed-wide">${L('공식 출처', '公式の出典')}<input type="url" name="source" inputmode="url" maxlength="500" placeholder="https://"></label>
-    </div>
+    </div></details>
     <p class="fb-tip">${L('출처와 확인한 날을 남겨 주세요. 카드·계정 정보, 대리 구매·양도 거래 글은 올릴 수 없습니다.', '出典と確認日を記載してください。カード・アカウント情報、代理購入・譲渡の募集は投稿できません。')}</p>
     <div class="ed-bar"><span class="ed-status" aria-live="polite"></span><span class="ed-count"></span><span class="sp"></span>
       ${o.post ? '' : `<label class="switch"><input type="checkbox" name="anon"><span class="switch-ui" aria-hidden="true"></span>${L('익명', '匿名')}</label>`}
@@ -304,6 +304,10 @@ export function mountEditor(host: HTMLElement, o: EditorOpts) {
     }
   }
   function changed() { dirty = true; paint(); clearTimeout(timer); timer = window.setTimeout(store, 1200); }
+  /* 질문·잡담은 제목과 본문만 보이게 하고, 안내글·후기이거나 이미 적은 값이 있으면 펼친다 */
+  const more = q<HTMLDetailsElement>('.ed-more');
+  const showMore = () => { if (/^(info|review)$/.test(String(new FormData(form).get('head') || '')) || ['tags', 'series', 'region', 'checked', 'source'].some((n) => field(n).value)) more.open = true; };
+  form.querySelector('.wr-heads')?.addEventListener('change', showMore);
   function load(d: Partial<Draft>) {
     title.value = d.title || '';
     const h = form.querySelector<HTMLInputElement>(`input[name=head][value="${CSS.escape(d.head || '')}"]`); if (h) h.checked = true;
@@ -315,6 +319,7 @@ export function mountEditor(host: HTMLElement, o: EditorOpts) {
     body.querySelectorAll<HTMLElement>('.rt-table').forEach((w) => w.replaceWith(w.firstElementChild!));
     if (!(body.lastElementChild && body.lastElementChild.tagName === 'P')) body.insertAdjacentHTML('beforeend', '<p><br></p>');
     field('tags').value = (d.tags || []).join(', '); field('series').value = d.series || ''; field('region').value = d.region || ''; field('checked').value = d.checked || ''; field('source').value = d.source || '';
+    showMore();
     if (field('anon')) field('anon').checked = !!d.anon;
     paint();
   }
@@ -498,7 +503,7 @@ export function mountEditor(host: HTMLElement, o: EditorOpts) {
     if (text.length + (o.prefix?.length || 0) > BODY_MAX) return fail(L('본문이 너무 깁니다. 글을 나누어 시리즈로 올려 주세요.', '本文が長すぎます。分割してシリーズで投稿してください。'), body);
     if (o.needLink && !/https:\/\/[^\s/]+/i.test(text)) return fail(L('변경된 공식 공지 주소를 본문에 추가하세요.', '変更された公式案内のURLを本文に追加してください。'), body);
     const src = field('source').value.trim();
-    if (src && !safeHref(src, false)) return fail(L('공식 출처는 https:// 로 시작하는 주소여야 합니다.', '公式の出典は https:// で始まるURLにしてください。'), field('source'));
+    if (src && !safeHref(src, false)) { more.open = true; return fail(L('공식 출처는 https:// 로 시작하는 주소여야 합니다.', '公式の出典は https:// で始まるURLにしてください。'), field('source')); }
     const images = fresh.map((f) => { const p = pics.get(f.dataset.pic!) as Extract<Entry, { kind: 'new' }>; return { data: p.data, w: p.w, h: p.h }; });
     if (images.reduce((n, x) => n + x.data.length, 0) > SEND_MAX) return fail(L('사진 용량이 큽니다. 사진을 줄이거나 글을 나누어 주세요.', '画像の容量が大きすぎます。枚数を減らすか分割してください。'), body);
     const btn = q<HTMLButtonElement>('[data-send]'), label = btn.textContent;

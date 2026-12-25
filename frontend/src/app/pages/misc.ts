@@ -1,6 +1,7 @@
 import {directory} from '../pilot/common';
 import { reviewed } from '../membership/guides';
 import { nameHit } from '../find-name';
+import { findAnswers, answersHtml, asksJoin } from '../site-search';
 import {journal,drawAgenda} from '../pilot/agenda';
 import {drawDigest} from '../pilot/digest';
 /* 검색 · MY · 로그인/가입 */
@@ -10,7 +11,9 @@ import { getLocale } from '../i18n';
 import { t } from '../i18n';
 import { esc, img, icon, skeletonRows, emptyState, errorState, params, toast } from '../ui';
 import { ct } from '../cm-i18n';
-import { artistCard, posterCard, ticketRow, newsRow, releaseCard } from '../cards';
+import type { CmKey } from '../cm-i18n';
+import { when } from '../social';
+import { artistName, artistCard, posterCard, ticketRow, newsRow, releaseCard } from '../cards';
 import type { ArtistLite, Concert, Release, News } from '../cards';
 
 export async function renderSearch(root: HTMLElement, alive: () => boolean) {
@@ -51,18 +54,29 @@ export async function renderSearch(root: HTMLElement, alive: () => boolean) {
   const performers = r.performers || [];
   /* 다른 이름으로 찾았으면 이어지는 검색도 원래 이름으로 */
   const term = r.artists.length === 1 ? r.artists[0].nameOriginal || r.artists[0].name : performers[0] || q;
-  const none = !r.artists.length && !r.concerts.length && !r.releases.length && !guides.length;
+  const team = r.artists.length > 0 || guides.length > 0 || performers.length > 0;
+  /* 팀 이름이 아닌 질문(「선행이 뭐예요」)은 가이드·FAQ에서 답을 찾는다. 팀을 찾았으면 이름을 뺀 나머지 말로 찾는다 */
+  const names = [...r.artists.flatMap((a) => [a.name, a.nameOriginal, a.nameKo, a.nameJa]), ...performers, ...guides.map(([, g]) => g.name)].filter((x): x is string => !!x);
+  const found = findAnswers(q, { ja: jaUi, edition: state.edition, names, limit: team ? 3 : 5 });
+  const answers = answersHtml(found);
+  const one = r.artists.length === 1 ? { id: r.artists[0].id, name: artistName(r.artists[0]) } : !r.artists.length && guides.length === 1 ? { id: guides[0][0], name: guides[0][1].name } : null;
+  const direct = one && asksJoin(q) ? `<p class="s-direct"><a class="btn btn-solid" href="#/fanclub/${encodeURIComponent(one.id)}">${esc(one.name)} ${jaUi ? 'の会費と入会方法' : '회비와 가입 방법'}</a></p>` : '';
+  const nothing = !team && !r.concerts.length && !r.releases.length;
+  /* 알아듣지 못한 말이 섞여 있으면(「스파이에어 팬클럽」) 답과 함께 찾지 못한 팀일 때의 길도 보여 준다 */
+  const none = nothing && (!found.length || found[0].partial);
   body.innerHTML = `
-    ${none ? emptyState(t('s.none', { q }), `<div class="browse-search-recovery"><p>${getLocale() === 'ja' ? '表記やスペースを変えるか、アーティスト名の一部で検索してください。カテゴリからも探せます。' : '표기나 띄어쓰기를 바꾸거나 아티스트 이름의 일부로 검색해 보세요. 아래 목록에서도 찾아볼 수 있습니다.'}</p><nav class="browse-recovery-links" aria-label="${getLocale() === 'ja' ? '別の探し方' : '다른 탐색 방법'}"><a class="btn btn-line" href="#/artists">${t('s.artists')}</a><a class="btn btn-line" href="#/concerts">${t('s.concerts')}</a><a class="btn btn-line" href="#/releases">${t('s.releases')}</a></nav></div>`) : ''}
+    ${direct}${team ? '' : answers}
+    ${none ? emptyState(found.length ? (jaUi ? `「${q}」という名前のアーティスト・公演は見つかりませんでした` : `‘${q}’(이)라는 이름의 팀이나 공연은 찾지 못했습니다`) : t('s.none', { q }), `<div class="browse-search-recovery"><p>${getLocale() === 'ja' ? '表記やスペースを変えるか、アーティスト名の一部で検索してください。カテゴリからも探せます。' : '표기나 띄어쓰기를 바꾸거나 아티스트 이름의 일부로 검색해 보세요. 아래 목록에서도 찾아볼 수 있습니다.'}</p><p>${jaUi ? 'Lilacにまだないアーティストかもしれません。公式の入会ページを探す手順を見るか、掲示板で質問できます。' : 'Lilac에 아직 없는 팀일 수 있습니다. 공식 입회 화면을 직접 찾는 순서를 보거나 게시판에 물어볼 수 있습니다.'}</p><nav class="browse-recovery-links s-help" aria-label="${jaUi ? '一覧にないとき' : '목록에 없을 때'}"><a class="btn btn-solid" href="#/guide/fc?at=2">${jaUi ? '公式ページの探し方' : '공식 가입 화면 찾는 순서'}</a><a class="btn btn-line" href="#/community/fanclub/write?tpl=ask">${jaUi ? '掲示板で質問する' : '게시판에 물어보기'}</a></nav><nav class="browse-recovery-links" aria-label="${getLocale() === 'ja' ? '別の探し方' : '다른 탐색 방법'}"><a class="btn btn-line" href="#/artists">${t('s.artists')}</a><a class="btn btn-line" href="#/concerts">${t('s.concerts')}</a><a class="btn btn-line" href="#/releases">${t('s.releases')}</a></nav></div>`) : ''}
     ${r.artists.length ? `<section class="sec"><div class="sec-head"><h2>${t('s.artists')}</h2></div><div class="grid-artists">${r.artists.map(a=>'<div>'+artistCard(a)+'<a class="pl-link" href="#/fanclub/'+encodeURIComponent(a.id)+'">'+t('nav.fanclub')+' →</a></div>').join('')}</div></section>` : ''}
     ${guides.length ? `<section class="sec"><div class="sec-head"><h2>${jaUi ? 'ファンクラブ入会ガイド' : '팬클럽 가입 가이드'}</h2></div>${guides.map(([id, g]) => `<a class="pl-link" href="#/fanclub/${encodeURIComponent(id)}">${esc(g.name)} · ${esc(g.club)} →</a>`).join('')}</section>` : ''}
+    ${team ? answers : ''}
     ${performers.length ? `<p class="src-note" data-content-original>${jaUi ? `「${esc(q)}」は ${esc(performers.join(', '))} の別名として検索しました。` : `‘${esc(q)}’을(를) ${esc(performers.join(', '))}의 다른 이름으로 찾았습니다.`}</p>` : ''}
     ${r.concerts.length ? `<section class="sec"><div class="sec-head"><h2>${t('s.concerts')}</h2></div><div class="grid-posters">${r.concerts.map(posterCard).join('')}</div></section>` : ''}
     ${r.releases.length ? `<section class="sec"><div class="sec-head"><h2>${t('s.releases')}</h2></div><div class="grid-squares">${r.releases.map(releaseCard).join('')}</div></section>` : ''}
-    <section class="sec more-links">
+    ${nothing ? '' : `<section class="sec more-links">
       <a class="btn btn-line" href="#/goods?q=${encodeURIComponent(term)}">${icon('i-bag', 'ic xs')}${t('s.goods')}</a>
       <a class="btn btn-line" href="${r.artists.length === 1 ? `#/artist/${encodeURIComponent(r.artists[0].id)}` : `#/artist/name/${encodeURIComponent(term)}`}">${icon('i-mic', 'ic xs')}${esc(term)} · ${t('a.title')}</a>
-    </section>`;
+    </section>`}`;
 }
 
 const followChips = () => state.follows.length ? `<div class="chips">${state.follows.map((f) => `<a class="chip" href="${f.artistId.startsWith('name:') ? `#/artist/name/${encodeURIComponent(f.artistId.slice(5))}` : `#/artist/${encodeURIComponent(f.artistId)}`}">${esc(f.name || f.artistId)}</a>`).join('')}</div>` : emptyState(t('my.noFollows'), `<a class="btn btn-solid" href="#/artists">${t('my.findArtists')}</a>`);
@@ -73,6 +87,27 @@ function guestImport() {
   const ja = getLocale() === 'ja';
   return `<div class="dg-import"><p>${ja ? `ログイン前にこのブラウザでフォローした${rest.length}組` : `로그인 전에 이 브라우저에서 팔로우한 ${rest.length}팀`}: ${esc(rest.slice(0, 5).map((x) => x.name).join(', '))}</p><button type="button" class="btn btn-line" id="guestImport">${ja ? 'アカウントに追加' : '계정에 추가'}</button></div>`;
 }
+
+/* 내가 쓴 글과 댓글 단 글: 답글을 확인하러 돌아오는 자리. 본인에게만 보이고, 알림을 보내지는 않는다 */
+async function drawMyTalk(root: HTMLElement, alive: () => boolean) {
+  const box = root.querySelector<HTMLElement>('.my-talk-body');
+  if (!box) return;
+  const ja = getLocale() === 'ja';
+  const load = async () => {
+    const r: { posts: TalkRow[]; commented: TalkRow[] } | null = await api('/api/community/activity').catch(() => null);
+    if (!alive()) return;
+    if (!r) { box.innerHTML = errorState(t('err.generic')); box.querySelector('[data-retry]')?.addEventListener('click', () => void load()); return; }
+    const where = (x: TalkRow) => (!x.gallery ? '' : x.gallery.kind === 'general' ? ct(`g.${x.gallery.id}` as CmKey) : x.gallery.artist ? artistName(x.gallery.artist) : '');
+    const row = (x: TalkRow) => `<li><a href="#/community/${encodeURIComponent(x.board)}/${x.no}"><b data-content-original>${esc(x.title)}</b><small>${esc([where(x), when(x.at), ja ? `コメント ${x.cmt}` : `댓글 ${x.cmt}`, x.anon ? ct('cmt.anon') : ''].filter(Boolean).join(' · '))}</small>${x.unread ? `<em>${ja ? `新しい返信 ${x.unread}件` : `새 댓글 ${x.unread}개`}</em>` : ''}</a></li>`;
+    const part = (title: string, xs: TalkRow[]) => (xs.length ? `<h3>${title}</h3><ul class="my-talk-list">${xs.slice(0, 5).map(row).join('')}</ul>${xs.length > 5 ? `<details class="my-talk-more"><summary>${ja ? `ほか ${xs.length - 5}件` : `${xs.length - 5}개 더 보기`}</summary><ul class="my-talk-list">${xs.slice(5).map(row).join('')}</ul></details>` : ''}` : '');
+    box.innerHTML = r.posts.length || r.commented.length
+      ? `${part(ja ? '投稿した記事' : '내가 쓴 글', r.posts)}${part(ja ? 'コメントした記事' : '댓글 단 글', r.commented)}<p class="src-note">${ja ? '新しい返信はここに表示されます。プッシュ・メール通知はありません。' : '새 댓글은 여기에 표시됩니다. 푸시나 메일로는 알려 드리지 않습니다.'}</p>`
+      : emptyState(ja ? 'まだ投稿やコメントがありません' : '아직 쓴 글이나 댓글이 없습니다', `<a class="btn btn-line" href="#/community/fanclub/write?tpl=ask">${ja ? '質問を書く' : '질문 쓰기'}</a>`);
+    if (params().get('at') === 'talk') { const s = root.querySelector<HTMLElement>('#myTalk'); s?.scrollIntoView({ block: 'start' }); s?.focus({ preventScroll: true }); }
+  };
+  await load();
+}
+interface TalkRow { board: string; no: number; title: string; at: string; cmt: number; anon?: boolean; replies: number; unread: number; gallery: { id: string; kind: 'general' | 'artist'; artist?: ArtistLite } | null }
 
 export async function renderMy(root: HTMLElement, alive: () => boolean) {
   if (!state.me) {
@@ -89,6 +124,7 @@ export async function renderMy(root: HTMLElement, alive: () => boolean) {
     ${journal()}<section class="sec"><div class="sec-head"><h2>${t('my.follows')}</h2><a class="more" href="#/artists">${t('my.findArtists')}${icon('i-chev-r', 'ic xs')}</a></div>
       ${followChips()}
     </section>
+    <section class="sec my-talk" id="myTalk" tabindex="-1"><div class="sec-head"><h2>${getLocale() === 'ja' ? '自分の投稿とコメント' : '내 글과 댓글'}</h2><a class="more" href="#/community">${ct('nav')}${icon('i-chev-r', 'ic xs')}</a></div><div class="my-talk-body">${skeletonRows(2, 'sk-line')}</div></section>
     <section class="sec" id="myLikes"><div class="sec-head"><h2>${ct('mine.likes')}</h2></div><ul class="like-list">${skeletonRows(2, 'sk-line')}</ul></section>
     <section class="sec" id="myTickets"><div class="sec-head"><h2>${t('my.tickets')}</h2></div><ul class="tlist">${skeletonRows(3)}</ul></section>
     <section class="sec" id="myShows"><div class="sec-head"><h2>${t('my.shows')}</h2></div></section>
@@ -96,6 +132,7 @@ export async function renderMy(root: HTMLElement, alive: () => boolean) {
     ${accountHtml()}</div>`;
   void drawAgenda(root);
   void drawDigest(root, alive);
+  void drawMyTalk(root, alive);
   root.querySelector('#guestImport')?.addEventListener('click', async (e) => {
     const b = e.currentTarget as HTMLButtonElement; b.disabled = true;
     try { await importGuestFollows(); if (alive()) await renderMy(root, alive); } catch { b.disabled = false; toast(t('err.generic')); }
@@ -152,7 +189,7 @@ export function accountError(ex: unknown, form: string) {
 function accountHtml() {
   const ja = getLocale() === 'ja';
   return `<section class="sec acct" id="myAccount"><div class="sec-head"><h2>${ja ? 'アカウント設定' : '계정 설정'}</h2></div>
-    <form class="acct-form" id="acName"><h3><label for="accountName">${ja ? '表示名' : '표시 이름'}</label></h3><div class="acct-row"><input id="accountName" autocomplete="nickname" name="name" maxlength="60" required value="${esc(state.me?.name || '')}" aria-label="${ja ? '表示名' : '표시 이름'}"><button class="btn btn-line">${ja ? '保存' : '저장'}</button></div><p class="form-err" role="alert" tabindex="-1"></p></form>
+    <form class="acct-form" id="acName"><h3><label for="accountName">${ja ? 'ニックネーム' : '닉네임'}</label></h3><div class="acct-row"><input id="accountName" autocomplete="nickname" name="name" maxlength="60" required value="${esc(state.me?.name || '')}" aria-label="${ja ? 'ニックネーム' : '닉네임'}"><button class="btn btn-line">${ja ? '保存' : '저장'}</button></div><p class="form-err" role="alert" tabindex="-1"></p></form>
     <form class="acct-form" id="acPw"><h3>${ja ? 'パスワード変更' : '비밀번호 변경'}</h3>
       <label>${ja ? '現在のパスワード' : '현재 비밀번호'}<input name="current" type="password" autocomplete="current-password" required></label>
       <label>${ja ? '新しいパスワード(8文字以上)' : '새 비밀번호(8자 이상)'}<input name="next" type="password" autocomplete="new-password" minlength="8" required></label>
@@ -210,7 +247,7 @@ export function renderAuth(root: HTMLElement, mode: 'login' | 'signup') {
       <h1>${t(mode === 'login' ? 'auth.login' : 'auth.signup')}</h1>
       <p class="browse-auth-note" id="authScope">${getLocale() === 'ja' ? 'Lilacのアカウントです。チケット販売・ファンクラブの公式アカウントとは別です。外部サイトのパスワードや認証コードは入力しないでください。' : 'Lilac 계정용 화면입니다. 티켓 판매처·공식 팬클럽 계정과는 별개입니다. 외부 사이트의 비밀번호나 인증 코드는 입력하지 마세요.'}</p>
       <form id="authForm" aria-describedby="authScope">
-        ${mode === 'signup' ? `<label>${t('auth.name')}<input name="name" autocomplete="name" maxlength="60" required aria-describedby="authErr"></label>` : ''}
+        ${mode === 'signup' ? `<label>${t('auth.name')}<input name="name" autocomplete="nickname" maxlength="60" required aria-describedby="nameHint authErr"><span class="hint" id="nameHint">${t('auth.name.hint')}</span></label>` : ''}
         <label>${t('auth.email')}<input name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" required aria-describedby="authErr"></label>
         <label>${t('auth.pw')}<input name="password" type="password" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}" minlength="8" required aria-describedby="pwHint authErr"><span class="hint" id="pwHint">${t('auth.pw.hint')}</span></label>
         <p class="form-err" id="authErr" role="alert" tabindex="-1"></p>
@@ -232,7 +269,7 @@ export function renderAuth(root: HTMLElement, mode: 'login' | 'signup') {
     try {
       if (mode === 'login') await login(String(f.get('email')).trim(), String(f.get('password')));
       else await signup(String(f.get('email')).trim(), String(f.get('password')), String(f.get('name')).trim());
-      toast(state.me ? `${state.me.name}` : '');
+      toast(state.me ? (getLocale() === 'ja' ? `${state.me.name}さん、ログインしました` : `${state.me.name}님, 로그인했습니다`) : '');
       location.hash = `#${next.startsWith('/') ? next : '/' + next}`;
     } catch (ex) {
       err.textContent = accountError(ex,mode);

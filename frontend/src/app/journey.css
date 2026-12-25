@@ -88,3 +88,37 @@
 #page .me-tk li { padding-left: 16px; position: relative; font-size: 15px; line-height: 1.7; color: var(--zn-ink); }
 #page .me-tk li::before { content: ''; position: absolute; left: 0; top: .72em; width: 6px; height: 6px; border-radius: 50%; background: #6d45b3; }
 #page .me-tk .me-srcs { margin: 14px 0 0; font-size: 14px; }
+
+/* ---------- 처음 온 사람의 길 · 질문 검색 · 내 글과 댓글 ---------- */
+.h-first { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; margin-top: 12px; padding-top: 8px; border-top: 1px solid #d9d2e1; }
+.h-first b { font-size: 14px; font-weight: 650; color: #5d5668; }
+.h-first a { display: inline-flex; align-items: center; min-height: 44px; font-size: 15px; font-weight: 600; color: var(--rn-lilac-ink); text-decoration: underline; text-underline-offset: 4px; }
+.s-ans ul, .my-talk-list { list-style: none; margin: 0; padding: 0; }
+.s-ans li + li, .my-talk-list li { border-top: 1px solid #ddd6e4; }
+.s-ans a { position: relative; display: grid; gap: 4px; padding: 16px 32px 16px 0; color: var(--rn-ink); word-break: keep-all; overflow-wrap: anywhere; }
+.s-ans a > .ic { position: absolute; right: 4px; top: 50%; }
+.s-ans small { font-size: 13px; color: #5d5668; }
+.s-ans b { font-size: 17px; line-height: 1.45; font-weight: 700; }
+.s-ans span { font-size: 15px; line-height: 1.65; color: #453f4e; }
+.s-ans a:hover b, .my-talk-list a:hover b { text-decoration: underline; text-underline-offset: 4px; }
+.s-ans a:focus-visible, .my-talk-list a:focus-visible, .h-first a:focus-visible, .doc-go a:focus-visible { outline: 3px solid var(--rn-lilac-ink); outline-offset: 2px; }
+.s-help { margin-bottom: 20px; }
+.my-talk h3 { margin: 20px 0 8px; font-size: 15px; font-weight: 650; color: #5d5668; }
+.my-talk-list a { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; min-height: 60px; padding: 12px 0; color: var(--rn-ink); }
+.my-talk-list b { font-size: 16px; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
+.my-talk-list small { grid-column: 1; font-size: 13px; color: #5d5668; }
+.my-talk-list em, [data-my-talk] em { font-style: normal; font-size: 13px; font-weight: 700; color: #fff; background: var(--rn-lilac-ink); border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
+.my-talk-list em { grid-column: 2; grid-row: 1 / span 2; }
+.my-talk-more summary { display: flex; align-items: center; min-height: 44px; font-size: 15px; font-weight: 600; cursor: pointer; }
+.my-talk:focus, .doc-sec:focus { outline: none; }
+.doc-go { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.doc-sec[id] { scroll-margin-top: 88px; }
+.my-talk { scroll-margin-top: 88px; }
+.ed-more { border-top: 1px solid var(--zn-rule); }
+.ed-more > summary { display: flex; align-items: center; min-height: 48px; font-size: 15px; font-weight: 600; cursor: pointer; }
+.ed-more .ed-meta { box-shadow: none; padding-top: 4px; }
+.fc-empty-go { display: flex; flex-wrap: wrap; gap: 0 20px; }
+.fc-empty-go a { display: inline-flex; align-items: center; min-height: 44px; margin-top: 8px; }
+.s-direct { margin: 16px 0 24px; }
+.s-direct .btn { min-height: 48px; height: auto; white-space: normal; padding-block: 10px; }
+@media (max-width: 360px) { .ed-bar .ed-count { display: none; } }

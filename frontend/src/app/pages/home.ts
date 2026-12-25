@@ -123,9 +123,15 @@ function prioritize(d:HomeData){
 /* 처음 온 사람이 바로 할 일 하나: 좋아하는 팀의 팬클럽에 내 조건으로 가입할 수 있는지 찾는다 */
 function startHtml() {
   const jp = state.edition === 'jp';
+  const first: [string, string][] = [
+    ['#/guide/fc', L('팬클럽 가입 순서', 'ファンクラブ入会の流れ')],
+    [jp ? '#/guide/kr' : '#/guide/jp', jp ? L('한국 공연 예매 방법', '韓国公演のチケットの取り方') : L('일본 공연 예매 방법', '日本公演のチケットの取り方')],
+    ['#/community/fanclub', L('다른 팬에게 물어보기', 'ほかのファンに質問する')],
+  ];
   return `<section class="h-start" id="secStart"><h2>${jp ? L('일본에서 가입할 팬클럽 찾기', 'ファンクラブの会費と入会条件を調べる') : L('일본 팬클럽, 한국에서 가입할 수 있나요?', '日本のファンクラブ、韓国から入会できる？')}</h2>
     <form class="h-start-form" role="search"><label class="sr-only" for="hStartQ">${L('아티스트·팬클럽 이름', 'アーティスト・ファンクラブ名')}</label><input id="hStartQ" name="q" type="search" maxlength="80" autocomplete="off" placeholder="${jp ? L('예: SEVENTEEN', '例: SEVENTEEN') : L('예: 요루시카, Vaundy', '例: ヨルシカ、Vaundy')}"><button type="submit" class="btn btn-solid">${L('확인하기', '調べる')}</button></form>
-    <p><a href="#/fanclub?f=ok">${L('내 조건으로 가입할 수 있는 팬클럽 모두 보기', '自分の条件で入会できるファンクラブ')}${icon('i-chev-r', 'ic xs')}</a></p></section>
+    <p><a href="#/fanclub?f=ok">${L('내 조건으로 가입할 수 있는 팬클럽 모두 보기', '自分の条件で入会できるファンクラブ')}${icon('i-chev-r', 'ic xs')}</a></p>
+    <nav class="h-first" aria-label="${L('처음 왔다면', 'はじめての方へ')}"><b>${L('처음 왔다면', 'はじめての方へ')}</b>${first.map(([h, x]) => `<a href="${h}">${x}</a>`).join('')}</nav></section>
     <section class="sec dg" id="secMine" data-digest hidden></section>`;
 }
 function sectionsHtml(d: HomeData) {

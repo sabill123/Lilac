@@ -142,7 +142,7 @@ export async function renderFanclubPage(root: HTMLElement, alive: () => boolean)
       ${failed||now===null?'<p class="fc-stale-note">'+(ja?'自動取得分は受付状況を確認できません。下の個別案内と公式サイトをご確認ください。':'자동 수집 목록에서 접수 여부를 확인하지 못했습니다. 아래 개별 안내와 공식 공지를 확인하세요.')+'</p>':''}
       <p class="fc-result-count" role="status" aria-live="polite"></p>
       ${found.length ? `<ul class="fct-grid" id="fcl">${found.map(row).join('')}</ul>` : emptyState(ja ? '表示できるファンクラブ情報はまだありません。' : '아직 표시할 팬클럽 정보가 없습니다.', `<a class="btn btn-line" href="#/artists">${ja ? 'アーティストを見る' : '아티스트 둘러보기'}</a>`)}
-      <div class="fc-filter-empty browse-empty" hidden><h3>${ja ? '条件に合うファンクラブがありません' : '조건에 맞는 팬클럽이 없습니다'}</h3><p>${ja ? '検索語を短くするか、「条件をリセット」で全件を表示してください。' : '검색어를 짧게 바꾸거나 ‘조건 초기화’로 전체 목록을 확인하세요.'}</p><a href="#/artists">${ja ? 'アーティストから探す' : '아티스트에서 찾아보기'}</a></div>
+      <div class="fc-filter-empty browse-empty" hidden><h3>${ja ? '条件に合うファンクラブがありません' : '조건에 맞는 팬클럽이 없습니다'}</h3><p>${ja ? '検索語を短くするか、「条件をリセット」で全件を表示してください。' : '검색어를 짧게 바꾸거나 ‘조건 초기화’로 전체 목록을 확인하세요.'}</p><p class="fc-empty-go"><a href="#/artists">${ja ? 'アーティストから探す' : '아티스트에서 찾아보기'}</a><a data-fc-ask href="#/search">${ja ? '入会方法・用語を検索' : '가입 방법·용어에서 찾기'}</a><a href="#/guide/fc?at=2">${ja ? '一覧にないときの探し方' : '목록에 없는 팀 찾는 순서'}</a></p></div>
       <p class="src-note">${t('fcp.src')}${buyerCurrency() === 'KRW' && fx?.jpyKrw ? ` · ${t('fcp.fx', { v: (fx.jpyKrw * 100).toFixed(0) })} ${esc(fx.date||'')}` : ''}</p>
       ${missing.length ? `<details class="fcp-miss"><summary>${t('fcp.missing', { n: missing.length })}</summary><ul>${missing.map((x) => `<li><a href="#/artist/${encodeURIComponent(x.artistId)}">${esc(x.artist)}</a>${x.status === 'unverified' ? `<span class="muted"> ${ja ? '未確認' : '아직 확인하지 못함'}</span>` : ''}${fanclubCacheNotice(x.cache)}${x.official ? ` <a class="muted" href="${esc(safeExternal(x.official))}" target="_blank" rel="noopener">${t('fcp.official')}${icon('i-ext', 'ic xs')}</a>` : ''}</li>`).join('')}</ul></details>` : ''}
     </section>
@@ -180,6 +180,7 @@ export async function renderFanclubPage(root: HTMLElement, alive: () => boolean)
     root.querySelector('.fc-result-count')!.textContent = ja ? `${active} · 全${found.length}件中 ${visible}件` : `${active} · 전체 ${found.length}개 중 ${visible}개`;
     root.querySelector<HTMLButtonElement>('#fcReset')!.disabled = filter === 'all' && !search.value;
     (root.querySelector('.fc-filter-empty') as HTMLElement).hidden = visible > 0 || !found.length;
+    root.querySelector('[data-fc-ask]')?.setAttribute('href', query ? `#/search?q=${encodeURIComponent(query)}` : '#/guide/fc');
   };
   search.value = (first.get('q') || '').slice(0, 100);
   bindFit(root, (f) => { fit = f; paintFit(); apply(); });

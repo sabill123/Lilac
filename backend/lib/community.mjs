@@ -34,6 +34,7 @@ const VIEW_FLUSH_MS = 30_000;
 const REPORTS_PER_DAY = 30;
 const POST_GAP_MS = 20_000;
 const CMT_GAP_MS = 4_000;
+const ACT_MAX = 60; // 계정별로 기억하는 "댓글 단 글" 수
 const BOARD_RE = /^[\p{L}\p{N}_][\p{L}\p{N}_-]{0,79}$/u;
 const IMG_RE = /^[a-f0-9]{16}\.(jpg|png|webp|gif)$/;
 const SOCIAL_KINDS = { concert: 'c', release: 'r', track: 't', fanclub: 'f' };
@@ -108,7 +109,7 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
   }
 
   const safeBoard = (b) => {
-    if (typeof b !== 'string' || !BOARD_RE.test(b)) throw fail(400, 'BAD_BOARD', '갤러리 주소가 올바르지 않습니다');
+    if (typeof b !== 'string' || !BOARD_RE.test(b)) throw fail(400, 'BAD_BOARD', '게시판 주소가 올바르지 않습니다');
     return b;
   };
   const safeNo = (no) => {
@@ -240,12 +241,15 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
       const m = pendingViews.get(bid);
       if (!m || !m.size) { pendingViews.delete(bid); continue; }
       pendingViews.delete(bid);
+      const total = new Map();
       await withLock(`cm:${bid}`, async () => {
         const b = await loadBoard(bid);
         let changed = false;
-        for (const [no, n] of m) { const p = b.posts.find((x) => x.no === no); if (p && !p.del) { p.views = (p.views || 0) + n; changed = true; } }
+        for (const [no, n] of m) { const p = b.posts.find((x) => x.no === no); if (p && !p.del) { p.views = (p.views || 0) + n; total.set(no, p.views); changed = true; } }
         if (changed) await writeJson(boardKey(bid), b);
       });
+      /* 커뮤니티 첫 화면은 색인의 사본을 보여 준다. 여기를 빼먹으면 읽힌 글도 계속 조회 0으로 남는다 */
+      if (total.size) await touchIndex((idx) => { for (const x of idx.recent) if (x.board === bid && total.has(x.no)) x.views = total.get(x.no); });
     }
   }
   function queueView(bid, no) {
@@ -276,7 +280,7 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
   /* ---------- 갤러리 ---------- */
   async function list(boardId, { page = 1, head = '', mode = 'all', q = '', field = 'all' } = {}) {
     const info = await boardInfo(boardId);
-    if (!info) throw fail(404, 'NO_BOARD', '없는 갤러리입니다');
+    if (!info) throw fail(404, 'NO_BOARD', '없는 게시판입니다');
     const b = await loadBoard(boardId);
     let rows = b.posts.filter((p) => !p.del && !p.hidden);
     const total = rows.length;
@@ -302,7 +306,7 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
 
   async function view(boardId, no, req) {
     const info = await boardInfo(boardId);
-    if (!info) throw fail(404, 'NO_BOARD', '없는 갤러리입니다');
+    if (!info) throw fail(404, 'NO_BOARD', '없는 게시판입니다');
     const user = await currentUser(req);
     const n = Number(no);
     let post = null, helpfulReviews = 0;
@@ -334,7 +338,7 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
     const user = await currentUser(req);
     if (!user) throw fail(401, 'UNAUTHENTICATED', '로그인이 필요합니다');
     const info = await boardInfo(boardId);
-    if (!info) throw fail(404, 'NO_BOARD', '없는 갤러리입니다');
+    if (!info) throw fail(404, 'NO_BOARD', '없는 게시판입니다');
     const { head, title, body, images, anon } = req.body || {};
     const fmt = Number(req.body?.fmt) === 2 ? 2 : 1;
     const t = oneLine(title, fmt === 2 ? 80 : 60);
@@ -370,7 +374,7 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
     const user = await currentUser(req);
     if (!user) throw fail(401, 'UNAUTHENTICATED', '로그인이 필요합니다');
     const info = await boardInfo(boardId);
-    if (!info) throw fail(404, 'NO_BOARD', '없는 갤러리입니다');
+    if (!info) throw fail(404, 'NO_BOARD', '없는 게시판입니다');
     const n = Number(no);
     const { head, title, body, images } = req.body || {};
     const fmt = Number(req.body?.fmt) === 2 ? 2 : 1;
@@ -423,12 +427,69 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
     }
     return { items: items.sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 30) };
   }
+  /* ---------- 내 활동: 내가 쓴 글 · 댓글 단 글 · 다른 사람이 단 새 댓글 수 ----------
+     본인에게만 돌려준다. 댓글 단 글의 목록과 "어디까지 읽었는지"는 user/{id}/ 아래 문서 하나에 두어 탈퇴할 때 함께 지워진다. */
+  const actKey = (uid) => {
+    if (!/^[\w-]{1,64}$/.test(String(uid))) throw fail(400, 'BAD_USER', '계정 정보를 확인할 수 없습니다');
+    return `user/${uid}/community`;
+  };
+  const emptyAct = () => ({ commented: [], seen: {} });
+  const loadAct = async (uid) => ({ ...emptyAct(), ...((await readJson(actKey(uid), null)) || {}) });
+  async function updateAct(uid, fn) {
+    return withLock(`cm:act:${uid}`, async () => {
+      const a = await loadAct(uid);
+      if (fn(a) === false) return;
+      const keep = Object.entries(a.seen).sort((x, y) => String(y[1]).localeCompare(String(x[1]))).slice(0, ACT_MAX * 2);
+      await writeJson(actKey(uid), { commented: a.commented.slice(0, ACT_MAX), seen: Object.fromEntries(keep) });
+    });
+  }
+  /* 나에게 온 댓글: 내 글이면 남이 단 댓글 전부, 남의 글이면 내 댓글 묶음에서 내 첫 댓글 뒤에 달린 것 */
+  function repliesTo(uid, ownPost, list) {
+    const live = list.filter((c) => !c.del);
+    if (ownPost) return live.filter((c) => c.uid !== uid);
+    const from = new Map();
+    for (const c of live) if (c.uid === uid) { const root = c.parent || c.id; if (!from.has(root)) from.set(root, c.at); }
+    return live.filter((c) => c.uid !== uid && c.parent && from.has(c.parent) && String(c.at) > String(from.get(c.parent)));
+  }
+  async function markSeen(uid, ref, ownPost, list) {
+    const last = repliesTo(uid, ownPost, list).reduce((m, c) => (String(c.at) > m ? String(c.at) : m), '');
+    if (!last || String((await loadAct(uid)).seen[ref] || '') >= last) return;
+    await updateAct(uid, (a) => { a.seen[ref] = last; });
+  }
+  async function activity(req) {
+    const user = await currentUser(req);
+    if (!user) throw fail(401, 'UNAUTHENTICATED', '로그인이 필요합니다');
+    const act = await loadAct(user.id);
+    const row = async (p, board, own) => {
+      const list = p.cmt ? (await readJson(cmtKey(board, p.no), [])) || [] : [];
+      const got = repliesTo(user.id, own, list), seen = String(act.seen[`${board}/${p.no}`] || '');
+      const info = await boardInfo(board);
+      return { board, no: p.no, title: p.title, at: p.at, head: p.head, cmt: p.cmt || 0, anon: own ? !!p.anon : undefined,
+        replies: got.length, unread: got.filter((c) => String(c.at) > seen).length, lastReplyAt: got.length ? got[got.length - 1].at : null,
+        gallery: info ? { id: info.id, kind: info.kind, ...(info.artist ? { artist: info.artist } : {}) } : null };
+    };
+    const posts = [];
+    for (const x of (await mine(req)).items) {
+      const p = (await loadBoard(x.board)).posts.find((y) => y.no === x.no && !y.del);
+      if (p) posts.push(await row(p, x.board, true));
+    }
+    const commented = [];
+    for (const x of act.commented) {
+      if (commented.length >= 30) break;
+      const p = (await loadBoard(x.board)).posts.find((y) => y.no === x.no && !y.del && !y.hidden);
+      if (!p || p.uid === user.id) continue;
+      if (!((await readJson(cmtKey(x.board, x.no), [])) || []).some((c) => !c.del && c.uid === user.id)) continue;
+      commented.push(await row(p, x.board, false));
+    }
+    const order = (a, b) => Number(b.unread > 0) - Number(a.unread > 0) || String(b.lastReplyAt || b.at).localeCompare(String(a.lastReplyAt || a.at));
+    return { posts: posts.sort(order), commented: commented.sort(order), unread: [...posts, ...commented].reduce((n, x) => n + x.unread, 0) };
+  }
   /* 공개된 글의 본문만 읽는다(조회수는 올리지 않는다) */
   /* 내 글 하나를 통째로(본문·사진·태그·출처) 돌려준다. 새 글로 복사할 때 쓴다. 쓴 사람 본인만 받을 수 있고 조회수는 올리지 않는다. */
   async function mineOne(boardId, no, req) {
     const user = await currentUser(req);
     if (!user) throw fail(401, 'UNAUTHENTICATED', '로그인이 필요합니다');
-    if (!(await boardInfo(boardId))) throw fail(404, 'NO_BOARD', '없는 갤러리입니다');
+    if (!(await boardInfo(boardId))) throw fail(404, 'NO_BOARD', '없는 게시판입니다');
     const p = (await loadBoard(boardId)).posts.find((x) => x.no === Number(no) && !x.del);
     if (!p || p.uid !== user.id) throw fail(404, 'NO_POST', '내 글에서 찾지 못했습니다');
     return { board: boardId, no: p.no, title: p.title, head: p.head || '', body: p.body || '', fmt: p.fmt || 1, tags: p.tags || [], series: p.series || '', meta: p.meta || {}, images: (p.images || []).map((x) => ({ src: `/api/community/img/${x.f}`, w: x.w, h: x.h })) };
@@ -498,8 +559,10 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
   async function comments(boardId, no, req) {
     const user = await currentUser(req);
     const b = await loadBoard(boardId);
-    if (!b.posts.some((p) => p.no === safeNo(no) && !p.del && !p.hidden)) throw fail(404, 'NO_POST', '없는 글입니다');
+    const post = b.posts.find((p) => p.no === safeNo(no) && !p.del && !p.hidden);
+    if (!post) throw fail(404, 'NO_POST', '없는 글입니다');
     const list = (await readJson(cmtKey(boardId, Number(no)), [])) || [];
+    if (user) await markSeen(user.id, `${boardId}/${post.no}`, post.uid === user.id, list).catch(() => {});
     return { items: list.map((c) => publicCmt(c, user?.id)) };
   }
 
@@ -530,6 +593,8 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
     });
     lastCmt.set(user.id, Date.now());
     await touchIndex((idx) => syncRecent(idx, boardId, snapshot));
+    /* 답글을 확인하러 돌아올 수 있게 남긴다. 실패해도 댓글 등록은 이미 끝났다 */
+    if (snapshot.uid !== user.id) await updateAct(user.id, (a) => { a.commented = [{ board: boardId, no: n }, ...a.commented.filter((x) => x.board !== boardId || x.no !== n)]; }).catch(() => {});
     return { item: publicCmt(created, user.id), count: snapshot.cmt };
   }
 
@@ -601,7 +666,7 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
     for (const r of idx.recent) if (isTrial(r)) { const c = trial.get(r.board) || { all: 0, week: 0 }; c.all++; if (Date.parse(r.at) > weekAgo) c.week++; trial.set(r.board, c); }
     /* 시험 글을 뺀 글 수·이번 주 글 수·마지막 글 시각 */
     const tally = (id, s) => { const c = trial.get(id); if (!c) return { posts: s?.posts || 0, week: (s?.week || []).length, last: s?.last || null }; return { posts: Math.max(0, (s?.posts || 0) - c.all), week: Math.max(0, (s?.week || []).length - c.week), last: idx.recent.find((r) => r.board === id && !isTrial(r))?.at || null }; };
-    for (const r of idx.recent) if (!isTrial(r) && await inEdition(r.board)) recent.push({ ...r, gallery: await brief(r.board) });
+    for (const r of idx.recent) if (!isTrial(r) && await inEdition(r.board)) recent.push({ ...r, views: (r.views || 0) + pendingOf(r.board, r.no), gallery: await brief(r.board) });
     const best = recent.filter((r) => r.up >= BEST_MIN && Date.parse(r.at) > weekAgo).sort((a, b) => b.up - a.up || b.cmt - a.cmt).slice(0, 15);
     const ranked = [];
     for (const [id, s] of Object.entries(idx.boards)) {
@@ -858,6 +923,7 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
     const ed = (v) => (['kr', 'jp', 'all'].includes(v) ? v : 'kr');
     app.get('/api/community/hub', wrap((req) => hub({ edition: ed(req.query.edition) })));
     app.get('/api/community/mine', wrap((req) => mine(req)));
+    app.get('/api/community/activity', wrap((req) => activity(req)));
     app.get('/api/community/mine/:board/:no', wrap((req) => mineOne(req.params.board, req.params.no, req)));
     app.get('/api/community/galleries', wrap((req) => galleries({ edition: ed(req.query.edition) })));
     app.get('/api/community/b/:board', wrap((req) => list(req.params.board, { page: req.query.page, head: String(req.query.head || ''), mode: String(req.query.mode || 'all'), q: String(req.query.q || ''), field: String(req.query.field || 'all') })));
@@ -897,5 +963,5 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
     app.get('/api/social/mine', wrap((req) => myLikes(req)));
   }
 
-  return { register, hub, galleries, list, view, write, edit, mine, mineOne, peek, remove, vote, comments, addComment, removeComment, report, lookup, like, comment, target, socialKey, purgeUser, flushViews };
+  return { register, hub, galleries, list, view, write, edit, mine, mineOne, activity, peek, remove, vote, comments, addComment, removeComment, report, lookup, like, comment, target, socialKey, purgeUser, flushViews };
 }

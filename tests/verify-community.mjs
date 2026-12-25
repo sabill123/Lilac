@@ -116,5 +116,28 @@ check('곡 댓글', sc.count === 1 && sc.key.startsWith('t'));
 check('곡 키는 대소문자·공백 무관', cm.socialKey('track', 'lilac|mrs. green apple') === sc.key);
 check('콘서트 ref 는 URL 이어야', (await err(cm.like(req('a', { kind: 'concert', ref: 'not a url', snap }))))?.code === 'BAD_REF');
 
+// 조회수: 커뮤니티 첫 화면도 게시판과 같은 수를 보여 준다
+{ const hubViews = async () => (await cm.hub({ edition: 'kr' })).recent.find((x) => x.board === 'mrs-green-apple' && x.no === 1)?.views; const boardViews = async () => (await cm.view('mrs-green-apple', 1, req('b'))).post.views; await cm.view('mrs-green-apple', 1, req('d')); check('읽은 직후 첫 화면 조회수 = 글 조회수', (await hubViews()) === (await boardViews()) && (await hubViews()) > 0); await cm.flushViews(); check('모아 쓴 뒤에도 같다', (await hubViews()) === (await boardViews()) && (await hubViews()) > 0); }
+// 내 글과 댓글: 본인에게만, 다른 사람이 단 새 댓글만 센다
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+users.q = { id: 'uq', name: '질문자' }; users.r = { id: 'ur', name: '답변자' }; users.s = { id: 'us', name: '구경꾼' };
+check('내 활동은 로그인해야 본다', (await err(cm.activity(req(null))))?.status === 401);
+const qn = await cm.write('fanclub', req('q', { head: 'ask', title: '어떤 코스로 가입하나요', body: '도쿄만 가고 싶어요', anon: true }));
+check('막 쓴 글은 새 댓글 0', (await cm.activity(req('q'))).unread === 0);
+const fc1 = await cm.addComment('fanclub', qn.no, req('r', { body: '월간 코스도 됩니다' }));
+let act = await cm.activity(req('q'));
+check('남이 단 댓글이 새 댓글로 보인다', act.unread === 1 && act.posts[0].no === qn.no && act.posts[0].unread === 1 && act.posts[0].anon === true);
+check('답한 사람에게는 댓글 단 글로 보이고 새 댓글은 0', await (async () => { const x = await cm.activity(req('r')); return x.commented.length === 1 && x.commented[0].no === qn.no && x.unread === 0 && !x.posts.length; })());
+check('관계없는 회원에게는 아무것도 안 보인다', await (async () => { const x = await cm.activity(req('s')); return !x.posts.length && !x.commented.length && !x.unread; })());
+check('남의 활동에 익명 질문자의 계정이 새지 않는다', !JSON.stringify(await cm.activity(req('r'))).includes('uq'));
+await cm.comments('fanclub', qn.no, req('s')); check('다른 사람이 읽어도 내 새 댓글은 그대로', (await cm.activity(req('q'))).unread === 1);
+await cm.comments('fanclub', qn.no, req('q')); check('내가 읽으면 새 댓글 표시가 사라진다', (await cm.activity(req('q'))).unread === 0);
+await wait(5); await cm.addComment('fanclub', qn.no, req('q', { body: '고맙습니다', parent: fc1.item.id }));
+act = await cm.activity(req('r')); check('내 댓글에 답글이 달리면 답한 사람에게도 보인다', act.unread === 1 && act.commented[0].unread === 1);
+check('내가 단 답글은 나에게 새 댓글이 아니다', (await cm.activity(req('q'))).unread === 0);
+await cm.removeComment('fanclub', qn.no, fc1.item.id, req('r')); check('댓글을 지우면 댓글 단 글에서 빠진다', !(await cm.activity(req('r'))).commented.length);
+await cm.remove('fanclub', qn.no, req('q')); check('글을 지우면 목록에서 빠진다', !(await cm.activity(req('q'))).posts.length);
+check('개인 기록은 탈퇴 때 지워지는 계정 폴더에만 있다', [...store.keys()].filter((k) => /u[qr]/.test(k)).every((k) => k.startsWith('user/')));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

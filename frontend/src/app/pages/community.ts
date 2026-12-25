@@ -155,7 +155,7 @@ async function renderHub(root: HTMLElement, alive: () => boolean) {
   const view = getView();
   root.innerHTML = `<div class="page cm fb fb-hub">
     <header class="fb-dir-top"><h1>${ct('hub.title')}</h1><a class="btn btn-solid" href="#/community/free/write">${icon('i-pen','ic xs')}${ct('gal.write')}</a></header>
-    <nav class="fb-links hub-nav">${GENERAL.map(id=>`<a href="${galHref(id)}">${ct(`g.${id}` as CmKey)}</a>`).join('')}<a href="#/community/list">${L('아티스트 찾기','アーティスト検索')}${icon('i-search','ic xs')}</a></nav>
+    <nav class="fb-links hub-nav">${GENERAL.map(id=>`<a href="${galHref(id)}">${ct(`g.${id}` as CmKey)}</a>`).join('')}<a href="#/community/list">${L('아티스트 찾기','アーティスト検索')}${icon('i-search','ic xs')}</a>${state.me ? `<a href="#/my?at=talk" data-my-talk>${L('내 글과 댓글','自分の投稿とコメント')}</a>` : ''}</nav>
     <section id="hubMine" hidden><h2>${ct('hub.mine')}</h2><ul class="fb-artists"></ul></section>
     <ul class="fb-artists" id="hubGrid" aria-label="${ct('hub.all')}">${'<li class="sk"></li>'.repeat(8)}</ul>
     <div class="fb-layout"><div class="fb-main">
@@ -163,6 +163,10 @@ async function renderHub(root: HTMLElement, alive: () => boolean) {
       <div id="hubFeed" class="fb-list${view === 'rows' ? ' is-rows' : ''}">${skeletonRows(4, 'sk-line')}</div>
     </div><aside class="fb-side" id="hubSide"></aside></div></div>`;
   bindView(root);
+  if (state.me) void api('/api/community/activity').then((x: { unread: number }) => {
+    const a = root.querySelector('[data-my-talk]');
+    if (alive() && a && x.unread) a.insertAdjacentHTML('beforeend', ` <em>${L(`새 댓글 ${x.unread}`, `新しい返信 ${x.unread}`)}</em>`);
+  }).catch(() => {});
   const [r, g] = await Promise.all([
     api(`/api/community/hub?edition=${state.edition}`).catch(() => null),
     api(`/api/community/galleries?edition=${state.edition}`).catch(() => null),
@@ -466,6 +470,6 @@ async function renderWrite(root: HTMLElement, alive: () => boolean, id: string, 
     startTitle: round ? ('[' + label + '] ' + round.name + ' ').slice(0, 46) : '',
     template: !mine && /^(join|pay|ask)$/.test(tpl) ? tpl : undefined,
     hint: linked ? '<a class="pl-link" href="#/plan/' + linked.slug + '">' + esc(linked.title) + (round ? ' · ' + esc(round.name) : '') + '</a>' : '',
-    onDone: (no) => { location.hash = `#/community/${enc(b.id)}/${no}`; },
+    onDone: (no) => { if (!mine) toast(L('등록했습니다. 답글은 MY의 「내 글과 댓글」에서 확인할 수 있습니다.', '投稿しました。返信はマイページの「自分の投稿とコメント」で確認できます。')); location.hash = `#/community/${enc(b.id)}/${no}`; },
   });
 }

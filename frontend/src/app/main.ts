@@ -104,7 +104,7 @@ function renderShell() {
       <nav class="gnb" aria-label="${getLocale() === 'ja' ? 'メインメニュー' : '주 메뉴'}">
         ${NAV.filter((n) => ['community', 'fanclub', 'howto', 'concerts', 'goods'].includes(n.r)).map((n) => `<a href="${n.href}" data-r="${n.r}">${navLabel(n.k)}</a>`).join('')}
       </nav>
-      <form class="header-search" role="search"><label class="sr-only" for="headerQuery">${t('search.go')}</label><input id="headerQuery" name="q" type="search" maxlength="160" placeholder="${getLocale() === 'ja' ? 'アーティスト・公演を検索' : '아티스트·공연 검색'}" autocomplete="off"><button type="submit" aria-label="${t('search.go')}">${icon('i-search')}</button></form>
+      <form class="header-search" role="search"><label class="sr-only" for="headerQuery">${t('search.go')}</label><input id="headerQuery" name="q" type="search" maxlength="160" placeholder="${getLocale() === 'ja' ? 'アーティスト・公演・入会方法' : '아티스트·공연·가입 방법'}" autocomplete="off"><button type="submit" aria-label="${t('search.go')}">${icon('i-search')}</button></form>
       ${productNavigationHtml([...NAV.map(n => ({ r: n.r, href: n.href, label: navLabel(n.k) })), { r: 'my', href: '#/my', label: t('nav.my') }, ...['guide', 'about', 'faq', 'terms', 'privacy', 'contact', 'status'].map(r => ({ r, href: `#/${r}`, label: t(r === 'guide' ? 'nav.guide' : `foot.${r}`) })), ...(!state.me ? [{ r: 'login', href: '#/login', label: t('nav.login') }] : [])], getLocale() === 'ja')}
       <div class="hdr-tools"><div class="header-server-time" id="headerServerClock"></div>
         <a class="hdr-ic m-search" href="#/search" aria-label="${t('search.go')}">${icon('i-search')}</a>
