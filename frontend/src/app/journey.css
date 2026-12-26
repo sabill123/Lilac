@@ -122,3 +122,14 @@
 .s-direct { margin: 16px 0 24px; }
 .s-direct .btn { min-height: 48px; height: auto; white-space: normal; padding-block: 10px; }
 @media (max-width: 360px) { .ed-bar .ed-count { display: none; } }
+
+/* 새 댓글 알림 · 접수 캘린더 구독 */
+.my-push { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 20px; }
+.my-push .btn { min-height: 44px; }
+.my-push .src-note { margin: 0; flex: 1 1 260px; }
+.tl-cal { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 32px; margin-top: 40px; padding: 24px; border-radius: 20px; background: #f1ebfa; color: var(--rn-ink); }
+.tl-cal > div { flex: 1 1 300px; min-width: 0; }
+.tl-cal b { font-size: 18px; font-weight: 700; }
+.tl-cal div p { margin: 6px 0 0; font-size: 15px; line-height: 1.65; }
+.tl-cal-go { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+.tl-cal-go .btn { min-height: 44px; }

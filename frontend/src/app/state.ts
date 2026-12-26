@@ -140,6 +140,8 @@ export function forgetSession() {
 export async function refreshMe2() { state.me = await refreshMe().catch(() => state.me); emit('auth'); }
 
 export async function logout() {
+  /* 이 브라우저의 새 댓글 알림도 끈다(다음 사람에게 앞사람의 알림이 가지 않게). 세션이 살아 있을 때 먼저 한다 */
+  await import('./push').then((m) => m.pushOff()).catch(() => {});
   /* 서버가 로그아웃하지 못했는데 화면만 로그아웃하면 공용 기기에 로그인이 남는다. 이미 끊긴 세션(401)만 성공으로 본다 */
   await api('/api/auth/logout', { method: 'POST' }).catch((e) => { if ((e as { status?: number })?.status !== 401) throw e; });
   setToken(null);

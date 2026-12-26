@@ -13,7 +13,9 @@ const withLock = (key, fn) => { const prev = locks.get(key) || Promise.resolve()
 const users = { a: { id: 'ua', name: '사과' }, b: { id: 'ub', name: '바나나' }, c: { id: 'uc', name: '체리' }, d: { id: 'ud', name: '딸기' } };
 const currentUser = async (req) => users[req.who] || null;
 const ARTISTS = { 'mrs-green-apple': { id: 'mrs-green-apple', name: 'Mrs. GREEN APPLE', origin: 'jp' }, aespa: { id: 'aespa', name: 'aespa', origin: 'kr' } };
+const alerts = [];
 const cm = createCommunity({
+  onReply: (x) => alerts.push(x),
   dbDir: path.join(os.tmpdir(), 'lilac-cm-test'), readJson, writeJson, withLock, currentUser,
   artistBrief: async (id) => ARTISTS[id] || null,
   artistsFor: async (ed) => Object.values(ARTISTS).filter((a) => (ed === 'kr' ? a.origin === 'jp' : ed === 'jp' ? a.origin === 'kr' : true)),
@@ -130,9 +132,12 @@ check('남이 단 댓글이 새 댓글로 보인다', act.unread === 1 && act.po
 check('답한 사람에게는 댓글 단 글로 보이고 새 댓글은 0', await (async () => { const x = await cm.activity(req('r')); return x.commented.length === 1 && x.commented[0].no === qn.no && x.unread === 0 && !x.posts.length; })());
 check('관계없는 회원에게는 아무것도 안 보인다', await (async () => { const x = await cm.activity(req('s')); return !x.posts.length && !x.commented.length && !x.unread; })());
 check('남의 활동에 익명 질문자의 계정이 새지 않는다', !JSON.stringify(await cm.activity(req('r'))).includes('uq'));
+check('질문에 댓글이 달리면 글쓴이만 알림을 받는다', alerts.at(-1)?.to.join() === 'uq' && alerts.at(-1).no === qn.no);
+check('알림 자료에 댓글 본문·작성자가 없다', Object.keys(alerts.at(-1)).sort().join() === 'board,no,title,to');
 await cm.comments('fanclub', qn.no, req('s')); check('다른 사람이 읽어도 내 새 댓글은 그대로', (await cm.activity(req('q'))).unread === 1);
 await cm.comments('fanclub', qn.no, req('q')); check('내가 읽으면 새 댓글 표시가 사라진다', (await cm.activity(req('q'))).unread === 0);
 await wait(5); await cm.addComment('fanclub', qn.no, req('q', { body: '고맙습니다', parent: fc1.item.id }));
+check('답글은 댓글 단 사람에게 가고 답한 본인에게는 안 간다', alerts.at(-1).to.join() === 'ur');
 act = await cm.activity(req('r')); check('내 댓글에 답글이 달리면 답한 사람에게도 보인다', act.unread === 1 && act.commented[0].unread === 1);
 check('내가 단 답글은 나에게 새 댓글이 아니다', (await cm.activity(req('q'))).unread === 0);
 await cm.removeComment('fanclub', qn.no, fc1.item.id, req('r')); check('댓글을 지우면 댓글 단 글에서 빠진다', !(await cm.activity(req('r'))).commented.length);

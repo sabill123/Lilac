@@ -27,7 +27,11 @@ t += 3600_000 + 60_000; // KST 다음 날 00:01
 await m2.hit({ ip: '1.1.1.1', ua: UA, route: 'fanclub' });
 const s = await m2.summary();
 check('날짜가 바뀌면 새 날로 센다(KST)', s.days.length === 2 && s.days[1].date === '2026-12-23' && s.days[1].visitors === 1);
-check('공개 요약에는 합계만 있다', s.total.views === 6 && s.total.visitors === 4 && !JSON.stringify(s).includes('threads') && !('routes' in s.days[0]));
+check('공개 요약에는 합계만 있다', s.total.views === 6 && s.total.visitors === 4 && !JSON.stringify(s).includes('threads.com') && !('routes' in s.days[0]));
+check('공개 유입은 네 갈래와 우리 표식의 합계만', s.campaign.threads === 1 && Object.keys(s.source).join() === 'search,direct,other' && s.source.search + s.source.direct + s.source.other === 4);
+await m2.hit({ ip: '8.8.8.1', ua: UA, ref: 'm.search.naver.com' }); await m2.hit({ ip: '8.8.8.2', ua: UA, ref: 'cafe.naver.com', utm: 'buy-now' }); await m2.hit({ ip: '8.8.8.3', ua: UA, ref: 'www.google.co.kr', utm: 'dc-kinggnu' });
+const s2 = await m2.summary();
+check('검색만 검색으로 세고 모르는 표식은 공개하지 않는다', s2.source.search === s.source.search + 2 && s2.source.other === s.source.other + 1 && s2.campaign['dc-kinggnu'] === 1 && !('buy-now' in s2.campaign));
 for (let i = 0; i < 80; i++) await m2.hit({ ip: '9.9.9.' + i, ua: UA, route: 'r' + i, ref: `site${i}.example.com` });
 d = (await m2.detail()).days.at(-1);
 check('종류가 많아지면 묶는다(메모리 상한)', Object.keys(d.routes).length <= 61 && d.routes._other > 0 && Object.keys(d.refs).length <= 61);

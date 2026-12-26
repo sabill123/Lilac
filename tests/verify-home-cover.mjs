@@ -130,7 +130,7 @@ function matchCompound(el, sel) {
 
 
 /* ---------- controlled globals: virtual clock, observers, media, Date ---------- */
-let seq = 0, clock = 0; const intervals = new Map(), frames = new Map(), observers = [], mediaQueries = [];
+let seq = 0, clock = 0; const intervals = new Map(), timeouts = new Map(), frames = new Map(), observers = [], mediaQueries = [];
 let reduceMotion = false;
 const NOW = Date.parse('2026-10-25T03:00:00.000Z'); const RealDate = Date;
 class FakeDate extends RealDate { constructor(...a) { a.length ? super(...a) : super(NOW); } static now() { return NOW; } }
@@ -141,13 +141,13 @@ const globals = {
   document: fakeDocument, IntersectionObserver: FakeIO, Image: FakeImage,
   matchMedia(q) { const mq = new EventTarget(); mq.media = q; mq.matches = q.includes('prefers-reduced-motion') ? reduceMotion : false; mediaQueries.push(mq); return mq; },
   setInterval(fn, ms) { const id = ++seq; intervals.set(id, { fn, ms, due: clock + ms }); return id; }, clearInterval(id) { intervals.delete(id); },
-  setTimeout() { throw new Error('home-cover is not expected to use setTimeout'); },
+  setTimeout(fn, ms) { const id = ++seq; timeouts.set(id, { fn, due: clock + ms }); return id; }, clearTimeout(id) { timeouts.delete(id); },
   requestAnimationFrame(fn) { const id = ++seq; frames.set(id, fn); return id; }, cancelAnimationFrame(id) { frames.delete(id); globals.cancelledFrames.push(id); },
   cancelledFrames: [],
 };
 globals.window = globals;
 /** Advance the virtual clock, firing intervals in due order (an interval cleared inside a callback stops). */
-function advance(ms) { const end = clock + ms; for (;;) { let next = null; for (const [id, t] of intervals) if (t.due <= end && (!next || t.due < next[1].due)) next = [id, t]; if (!next) break; clock = next[1].due; next[1].due += next[1].ms; next[1].fn(); } clock = end; }
+function advance(ms) { const end = clock + ms; for (;;) { let next = null; for (const [id, t] of [...intervals, ...timeouts]) if (t.due <= end && (!next || t.due < next[1].due)) next = [id, t]; if (!next) break; clock = next[1].due; if (timeouts.delete(next[0])) next[1].fn(); else { next[1].due += next[1].ms; next[1].fn(); } } clock = end; }
 const ctx = vm.createContext(globals);
 const loaded = {};
 function load(rel, deps, source) {
@@ -399,9 +399,20 @@ await check('readiness: pending target keeps the old image AND labels; timer sus
   const m = loadedFixture(); settle(A(0)); advance(cover.COVER_FRAME_MS); assert.equal(m.src(), A(0));
   const shown = m.snapshot(); advance(cover.COVER_FRAME_MS); // P(1) never loaded yet
   assert.equal(m.snapshot(), shown, 'Old image, alt, kind, context, name, belt, count and tab unchanged'); assert.equal(m.busy(), 'true'); assert.equal(m.armed(), 0, 'No timer while pending');
-  advance(20000); assert.equal(m.snapshot(), shown);
-  clock = 50000; settle(P(1)); assert.equal(m.src(), P(1)); assert.equal(m.busy(), 'false'); assert.equal(m.armed(), 1);
+  advance(cover.COVER_SKIP_MS-1); assert.equal(m.snapshot(), shown);
+  settle(P(1)); assert.equal(m.src(), P(1)); assert.equal(m.busy(), 'false'); assert.equal(m.armed(), 1);
   settle(A(1)); advance(cover.COVER_FRAME_MS-1); assert.equal(m.src(), P(1), 'Fresh 6s counted from the load, not from the old interval'); advance(1); assert.equal(m.src(), A(1));
+});
+await check('slow photo: autoplay skips it and keeps the old image and labels; the skipped photo arriving late changes nothing', () => {
+  const m = loadedFixture(); settle(A(0)); advance(cover.COVER_FRAME_MS); const shown = m.snapshot(); advance(cover.COVER_FRAME_MS); assert.equal(m.busy(), 'true');
+  advance(cover.COVER_SKIP_MS); assert.equal(m.busy(), 'false'); assert.equal(m.snapshot(), shown); assert.equal(m.armed(), 1, 'Moves on by itself');
+  settle(P(1)); assert.equal(m.snapshot(), shown, 'Late arrival of the skipped step does not jump');
+  settle(A(1)); advance(cover.COVER_FRAME_MS); assert.equal(m.src(), A(1), 'Continues after the skipped step');
+});
+await check('slow photo: a chosen artist appears by name after a short wait, then the photo fills in; earlier choices never win', () => {
+  const m = loadedFixture(); m.tabs()[3].click(); advance(cover.COVER_SLOW_MS-1); assert.equal(m.src(), P(0)); advance(1);
+  assert.equal(m.src(), P(3)); assert.equal(m.busy(), 'false'); assert.equal(m.armed(), 0, 'Autoplay waits for the visible photo'); settle(P(3)); assert.equal(m.armed(), 1);
+  const k = loadedFixture(); k.tabs()[2].click(); advance(cover.COVER_SLOW_MS-1); k.tabs()[1].click(); advance(2); assert.equal(k.src(), P(0), 'The older wait was cancelled'); advance(cover.COVER_SLOW_MS); assert.equal(k.src(), P(1));
 });
 await check('readiness: a visible image that is not yet decoded does not arm the timer even after commit', () => {
   const m = loadedFixture(); m.tabs()[3].click(); assert.equal(m.src(), P(0), 'Click waits for preload');
@@ -518,7 +529,7 @@ await check('holds: prefers-reduced-motion disables autoplay/parallax/control an
 await check('restart suppressed while pending: pause/resume during a pending step does not arm a competing timer', () => {
   const m = loadedFixture(); m.tabs()[3].click(); assert.equal(m.busy(), 'true');
   m.mq.matches = false; m.mq.dispatchEvent(new Event('change')); assert.equal(m.armed(), 0, 'Media change while pending does not arm');
-  settle(A(0)); advance(cover.COVER_FRAME_MS*2); assert.equal(m.src(), P(0)); settle(P(3)); assert.equal(m.src(), P(3), 'The pending manual target still wins');
+  settle(A(0)); advance(cover.COVER_SLOW_MS-1); assert.equal(m.src(), P(0)); settle(P(3)); assert.equal(m.src(), P(3), 'The pending manual target still wins');
 });
 
 /* ================= actual mount: parallax and lifecycle ================= */

@@ -137,7 +137,7 @@ const cardsSrc2 = read(path.join(APP, 'cards.ts'));
 const detailSrc = read(path.join(APP, 'detail.ts'));
 check('공연 상세가 예매처 상품 정보와 팬클럽을 불러온다', /\/api\/live\/detail/.test(read(path.join(APP, 'pages', 'concert.ts'))) && /fanclubBlock\(fc, fx\)/.test(read(path.join(APP, 'pages', 'concert.ts'))) && /howTo\(c, d, fc/.test(read(path.join(APP, 'pages', 'concert.ts'))) && /sdHow/.test(detailSrc) && /sdFc/.test(detailSrc));
 check('예매 방법은 보는 사람(에디션·언어)과 예매처에 따라 다르다', /state\.edition === 'jp'/.test(detailSrc) && /provider === 'eplus'/.test(detailSrc) && /provider === 'pia'/.test(detailSrc));
-const guideSrc = read(path.join(APP, 'pages', 'guide.ts'));
+const guideSrc = read(path.join(APP, 'guide-data.ts'));
 const guideLinks = (guideSrc.match(/https:\/\/[^'\s]+/g) || []);
 check('예매 가이드의 모든 문단은 공식 출처 링크를 단다(팬클럽 일반 안내 제외)', guideLinks.length >= 8 && guideLinks.every((u) => /eplus|pia\.jp|nol|melon/.test(u)));
 check('팬클럽 회비표: 모르는 칸은 비우지 않고 "가입 페이지 기준"', /fcp\.seePage/.test(read(path.join(APP, 'pages', 'fanclub.ts'))));

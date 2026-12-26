@@ -1590,10 +1590,10 @@ export function createLiveService({ dbDir, readJson, writeJson = null, rosterLoc
     /* 접수 화면은 세 곳에서 모은다: 방금 공식 사이트에서 읽은 것, 가입 화면에 새로 걸린 링크, 전에 읽던 것. 전에 읽던 것만 다시 읽으면 새 접수를 놓친다 */
     const old = new Map((same ? prior.pages || [] : []).map((pg) => [pg.url, pg]));
     const pages = (found?.pages || []).filter((pg) => sameSite(pg.url, known.entry));
-    const fresh = await discoverFanclub(known.entry).then((d) => d?.tourLinks || []).catch(() => []);
+    const seen = await discoverFanclub(known.entry).catch(() => null), fresh = seen?.tourLinks || [];
     const links = [...new Set([...fresh.filter((u) => sameSite(u, known.entry)), ...old.keys()])].filter((u) => !pages.some((pg) => pg.url === u)).slice(0, 8);
     for (const u of links) {
-      try { const p = await fanclubSales(u, { fcName: facts.name || null }); if (p.sales.length || p.shows.length) pages.push(p); } catch (e) {
+      try { const p = await fanclubSales(u, { fcName: facts.name || null, title: seen?.tourTitles?.[u] || old.get(u)?.title || null }); if (p.sales.length || p.shows.length) pages.push(p); } catch (e) {
         /* 잠깐 못 읽은 화면은 전에 읽은 시각 그대로 남긴다(하루가 지나면 접수로 내보내지 않는다). 없어진 화면(404·410)은 버린다 */
         if (old.has(u) && !/HTTP (404|410)/.test(String(e?.message))) pages.push(old.get(u));
       }

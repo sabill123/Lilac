@@ -131,7 +131,7 @@ function renderShell() {
   $('ftr').innerHTML = `<div class="ftr-in">
       <div class="ftr-brand"><b>Lilac</b><p>${t('foot.note')}</p></div>
       <nav class="ftr-links">
-        <a href="#/guide">${t('nav.guide')}</a><a href="#/about">${t('foot.about')}</a><a href="#/faq">${t('foot.faq')}</a><a href="#/terms">${t('foot.terms')}</a>
+        <a href="#/guide">${t('nav.guide')}</a><a href="/schedule/${getLocale() === 'ja' ? 'ja' : 'ko'}/concerts/">${getLocale() === 'ja' ? '来日公演スケジュール' : '내한 공연 일정표'}</a><a href="/schedule/${getLocale() === 'ja' ? 'ja' : 'ko'}/tickets/">${getLocale() === 'ja' ? 'チケット受付スケジュール' : '티켓 접수 일정표'}</a><a href="#/about">${t('foot.about')}</a><a href="#/faq">${t('foot.faq')}</a><a href="#/terms">${t('foot.terms')}</a>
         <a href="#/privacy">${t('foot.privacy')}</a><a href="#/contact">${t('foot.contact')}</a><a href="#/status">${t('foot.status')}</a>
       </nav>
     </div>`;

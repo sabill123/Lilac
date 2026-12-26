@@ -8,7 +8,7 @@ import { listMemory } from '../nav-memory';
 import { api } from '../../api';
 import { state } from '../state';
 import { t, getLocale } from '../i18n';
-import { esc, freshness, ticketNow, ticketInstant } from '../ui';
+import { esc, freshness, ticketNow, ticketInstant, toast } from '../ui';
 import type { Concert } from '../cards';
 import { tlGrid, secHead, capsules, dots, bindTabs, skelBanner, skelGrid, heroHtml, bindHero, bindTopButton, regionGroup, REGION_ORDER } from '../tl';
 
@@ -211,6 +211,13 @@ async function renderShows(root: HTMLElement, alive: () => boolean, body: HTMLEl
 }
 
 /* ---------- 티켓 오픈 ---------- */
+/* 접수 시작·마감을 사용자의 캘린더로. 회원 가입 없이 구독하면 새 접수가 계속 들어온다 */
+function calendarBox() {
+  const lang = ja() ? 'ja' : 'ko', path = `/schedule/${lang}/tickets.ics`, host = location.host;
+  return `<div class="tl-cal"><div><b>${ja() ? '締切をカレンダーで受け取る' : '마감을 내 캘린더로 받기'}</b><p>${ja() ? '購読すると新しい受付と締切が自動で入ります。会員登録は不要です。Googleカレンダーは「URLで追加」にアドレスを貼り付けてください。' : '구독하면 새 접수와 마감이 자동으로 들어옵니다. 회원 가입은 필요 없습니다. 구글 캘린더는 「URL로 추가」에 주소를 붙여 넣으세요.'}</p></div>
+    <p class="tl-cal-go"><a class="btn btn-solid" href="webcal://${esc(host)}${path}">${ja() ? 'カレンダーを購読' : '캘린더 구독'}</a><button type="button" class="btn btn-line" data-ics="https://${esc(host)}${path}">${ja() ? 'アドレスをコピー' : '주소 복사'}</button><a class="btn btn-ghost" href="/schedule/${lang}/tickets/">${ja() ? '一覧ページ' : '한 장으로 보기'}</a></p></div>`;
+}
+
 async function renderTickets(root: HTMLElement, alive: () => boolean, body: HTMLElement, method: HTMLElement, routeAlive: () => boolean) {
   const ed = state.edition;
   let items: Concert[] = [];
@@ -246,6 +253,7 @@ async function renderTickets(root: HTMLElement, alive: () => boolean, body: HTML
       <div class="tl-filter">${dots([['', t('c.filter.allDates')], ...months.map((m) => [m, monthLabel(m)] as [string, string])], month, 'data-month')}${SEARCH()}</div>
       <div id="tDays"></div>
       <div class="tl-note">${freshness(cache)}</div>
+      ${calendarBox()}
     </div></section>`;
   const box = body.querySelector<HTMLElement>('#tAll')!;
   const dayTitle = (day: string) => {
@@ -276,6 +284,11 @@ async function renderTickets(root: HTMLElement, alive: () => boolean, body: HTML
   bindTabs(box, 'data-side', (v) => { side = v; paint(); });
   bindTabs(box, 'data-month', (v) => { month = v; paint(); });
   box.querySelector<HTMLInputElement>('#cFind')!.addEventListener('input', (e) => { q = (e.target as HTMLInputElement).value.trim(); paint(); });
+  box.querySelector<HTMLButtonElement>('[data-ics]')!.addEventListener('click', async (e) => {
+    const url = (e.currentTarget as HTMLElement).dataset.ics!;
+    try { await navigator.clipboard.writeText(url); toast(ja() ? 'アドレスをコピーしました' : '주소를 복사했습니다'); }
+    catch { window.prompt(ja() ? 'このアドレスをコピーしてください' : '이 주소를 복사하세요', url); }
+  });
   bindOrigin(box, root, routeAlive, 'tickets');
   paint();
   method.textContent = t('c.method.tickets');

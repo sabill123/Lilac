@@ -1,0 +1,24 @@
+# 매일 바뀐 일정·가이드 주소를 검색 엔진(네이버·빙 등)에 알린다. 받았다는 뜻이지 검색 결과에 나온다는 보장은 아니다.
+name: indexnow
+on:
+  schedule:
+    - cron: "20 21 * * *"
+  workflow_dispatch:
+    inputs:
+      all:
+        description: "모든 주소를 다시 알리려면 1"
+        default: "0"
+permissions:
+  contents: read
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/indexnow.mjs
+        env:
+          ALL: ${{ github.event.inputs.all || '0' }}

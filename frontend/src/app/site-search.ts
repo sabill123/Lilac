@@ -139,6 +139,31 @@ function indexed(ja: boolean, edition: string) {
   return made;
 }
 
+/* 질문에 섞인 「모르는 이름」 하나. 있으면 화면이 그 이름만 짚어 못 찾았다고 말한다.
+   이름은 보통 「○○ 팬클럽」처럼 뜻이 있는 말보다 앞에 온다. 문장으로 물었을 때는 그 앞의 말만 보고, 말끝(요·는지·까)이 붙은 말은 이름으로 보지 않는다. */
+const ENDING = /(?:[요까죠네니]|나|는지|은지|을지|하게|해서|하고|려고|려면|는데|은데|니다|주라|줘|봐|건가|던데)$/;
+const PARTICLE = /(?:이랑|에서|으로|에게|한테|까지|부터|은|는|이|가|을|를|의|도|만|와|과|랑|로)$/;
+export function unknownName(query: string, { ja = getLocale() === 'ja', edition = 'kr', names = [] as string[] } = {}): string {
+  if (names.length) return '';
+  const { df } = indexed(ja, edition);
+  let s = ` ${flat(query).slice(0, 160)} `;
+  for (const [, re] of CONCEPT) s = s.replace(re, ' \u0001 ');
+  const sentence = /[?？]|(?:[요까죠]|나|니다|줘|ですか|ますか|たい|ください|の)\s*$/.test(s.replace(/\u0001/g, '')) || s.replace(FILLER, '').trim() !== s.trim();
+  const words = s.replace(FILLER, ' ').split(/\s+/).filter(Boolean);
+  const first = words.indexOf('\u0001');
+  const seen = (w: string) => { const f = [...features(w)]; return !f.length || f.filter((x) => df.has(x)).length * 2 > f.length; };
+  const pick = words.map((w, i) => ({ w: w.replace(/[^a-z0-9가-힣ァ-ヶー一-龯々]/g, ''), i })).filter(({ w, i }) => {
+    if (w.length < 2 || w.includes('\u0001') || seen(w)) return false;
+    const latin = /^[a-z0-9]+$/.test(w);
+    if (!latin && sentence && first >= 0 && i > first) return false;
+    return latin || !/[가-힣]/.test(w) || (!ENDING.test(w) && w.replace(PARTICLE, '').length > 1);
+  }).map(({ w }) => (/[가-힣]/.test(w) ? w.replace(PARTICLE, '') : w));
+  if (!pick.length) return '';
+  /* 사용자가 쓴 표기(대문자 등)를 그대로 돌려준다 */
+  const at = query.normalize('NFKC').toLowerCase().indexOf(pick[0]);
+  return at < 0 ? pick[0] : query.normalize('NFKC').slice(at, at + pick[0].length);
+}
+
 /* names: 이미 찾은 팀 이름. 질문에서 빼고 남은 말로 답을 찾는다 */
 export function findAnswers(query: string, { ja = getLocale() === 'ja', edition = 'kr', names = [] as string[], limit = 5 } = {}): Answer[] {
   let q = flat(query).slice(0, 160);

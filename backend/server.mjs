@@ -30,6 +30,7 @@ import { unescapeHtml } from './lib/live/http.mjs';
 import { createCommunity } from './lib/community.mjs';
 import { edgeCache, createGate, createPressure, isHeavy, containerLimitMb, createStreamSlots } from './lib/guard.mjs';
 import { createMetrics } from './lib/metrics.mjs';
+import { createPush } from './lib/push.mjs';
 import { createAiWriter } from './lib/ai-writer.mjs';
 import { fetchText as fetchPublicText } from './lib/live/http.mjs';
 import { createPersistence } from './lib/persist.mjs';
@@ -2997,9 +2998,12 @@ const live = createLiveService({ dbDir: DB_DIR, readJson, writeJson, readCatalog
 live.register(app);
 import { installNotices } from './lib/notice-check.mjs';
 installNotices(app, scheduleBackground);
+const push = createPush({ readJson, writeJson, withLock, requireUser, userPath });
+push.register(app);
 const community = createCommunity({
   dbDir: DB_DIR, readJson, writeJson, withLock, currentUser,
   onActivity: (info) => { if (info?.kind === 'post') void metrics.count('posts'); return live.notify('community', info); },
+  onReply: (x) => { void push.reply(x).catch(() => {}); },
   artistBrief: (id) => live.artistBrief(id),
   artistsFor: async (edition) => (await live.artists({ edition })).items,
 });

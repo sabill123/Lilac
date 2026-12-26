@@ -86,7 +86,7 @@ function safeSnapUrl(field, v) {
   return v;
 }
 
-export function createCommunity({ dbDir, readJson, writeJson, withLock, currentUser, artistBrief, artistsFor, onActivity = () => {}, clock = () => Date.now() }) {
+export function createCommunity({ dbDir, readJson, writeJson, withLock, currentUser, artistBrief, artistsFor, onActivity = () => {}, onReply = () => {}, clock = () => Date.now() }) {
   const imgDir = path.join(dbDir, 'community', 'img');
   let secret = null;
   async function getSecret() {
@@ -451,6 +451,11 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
     for (const c of live) if (c.uid === uid) { const root = c.parent || c.id; if (!from.has(root)) from.set(root, c.at); }
     return live.filter((c) => c.uid !== uid && c.parent && from.has(c.parent) && String(c.at) > String(from.get(c.parent)));
   }
+  /* 새 댓글을 알릴 사람: 글쓴이, 그리고 같은 댓글 묶음에 먼저 쓴 사람. 「내 글과 댓글」의 새 댓글 기준(repliesTo)과 같다 */
+  function notifyList(by, post, c, list) {
+    const ids = [post.uid, ...(c.parent ? list.filter((x) => !x.del && x.id !== c.id && (x.id === c.parent || x.parent === c.parent)).map((x) => x.uid) : [])];
+    return [...new Set(ids)].filter((x) => x && x !== by);
+  }
   async function markSeen(uid, ref, ownPost, list) {
     const last = repliesTo(uid, ownPost, list).reduce((m, c) => (String(c.at) > m ? String(c.at) : m), '');
     if (!last || String((await loadAct(uid)).seen[ref] || '') >= last) return;
@@ -577,6 +582,7 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
     const who = await authorOf(user, boardId, !!req.body?.anon);
     let snapshot = null;
     let created = null;
+    let thread = [];
     await withLock(`cm:${boardId}`, async () => {
       const b = await loadBoard(boardId);
       const p = b.posts.find((x) => x.no === n && !x.del);
@@ -586,6 +592,7 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
       if (parent && !list.some((c) => c.id === parent && !c.parent)) throw fail(400, 'NO_PARENT', '답글을 달 댓글이 없습니다');
       created = { id: randomBytes(6).toString('hex'), parent, body, ...who, at: nowIso() };
       list.push(created);
+      thread = list;
       p.cmt = list.filter((c) => !c.del).length;
       await writeJson(cmtKey(boardId, n), list);
       await writeJson(boardKey(boardId), b);
@@ -594,6 +601,8 @@ export function createCommunity({ dbDir, readJson, writeJson, withLock, currentU
     lastCmt.set(user.id, Date.now());
     await touchIndex((idx) => syncRecent(idx, boardId, snapshot));
     /* 답글을 확인하러 돌아올 수 있게 남긴다. 실패해도 댓글 등록은 이미 끝났다 */
+    const to = notifyList(user.id, snapshot, created, thread);
+    if (to.length) { try { onReply({ board: boardId, no: n, title: snapshot.title, to }); } catch { /* 알림 실패는 댓글 등록에 영향이 없다 */ } }
     if (snapshot.uid !== user.id) await updateAct(user.id, (a) => { a.commented = [{ board: boardId, no: n }, ...a.commented.filter((x) => x.board !== boardId || x.no !== n)]; }).catch(() => {});
     return { item: publicCmt(created, user.id), count: snapshot.cmt };
   }

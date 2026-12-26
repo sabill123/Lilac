@@ -1,7 +1,8 @@
 import {directory} from '../pilot/common';
 import { reviewed } from '../membership/guides';
 import { nameHit } from '../find-name';
-import { findAnswers, answersHtml, asksJoin } from '../site-search';
+import { findAnswers, answersHtml, asksJoin, unknownName } from '../site-search';
+import { needsHomeScreen, pushOff, pushOn, pushState } from '../push';
 import {journal,drawAgenda} from '../pilot/agenda';
 import {drawDigest} from '../pilot/digest';
 /* 검색 · MY · 로그인/가입 */
@@ -63,10 +64,11 @@ export async function renderSearch(root: HTMLElement, alive: () => boolean) {
   const direct = one && asksJoin(q) ? `<p class="s-direct"><a class="btn btn-solid" href="#/fanclub/${encodeURIComponent(one.id)}">${esc(one.name)} ${jaUi ? 'の会費と入会方法' : '회비와 가입 방법'}</a></p>` : '';
   const nothing = !team && !r.concerts.length && !r.releases.length;
   /* 알아듣지 못한 말이 섞여 있으면(「스파이에어 팬클럽」) 답과 함께 찾지 못한 팀일 때의 길도 보여 준다 */
-  const none = nothing && (!found.length || found[0].partial);
+  const stranger = unknownName(q, { ja: jaUi, edition: state.edition, names });
+  const none = nothing && (!found.length || !!stranger);
   body.innerHTML = `
     ${direct}${team ? '' : answers}
-    ${none ? emptyState(found.length ? (jaUi ? `「${q}」という名前のアーティスト・公演は見つかりませんでした` : `‘${q}’(이)라는 이름의 팀이나 공연은 찾지 못했습니다`) : t('s.none', { q }), `<div class="browse-search-recovery"><p>${getLocale() === 'ja' ? '表記やスペースを変えるか、アーティスト名の一部で検索してください。カテゴリからも探せます。' : '표기나 띄어쓰기를 바꾸거나 아티스트 이름의 일부로 검색해 보세요. 아래 목록에서도 찾아볼 수 있습니다.'}</p><p>${jaUi ? 'Lilacにまだないアーティストかもしれません。公式の入会ページを探す手順を見るか、掲示板で質問できます。' : 'Lilac에 아직 없는 팀일 수 있습니다. 공식 입회 화면을 직접 찾는 순서를 보거나 게시판에 물어볼 수 있습니다.'}</p><nav class="browse-recovery-links s-help" aria-label="${jaUi ? '一覧にないとき' : '목록에 없을 때'}"><a class="btn btn-solid" href="#/guide/fc?at=2">${jaUi ? '公式ページの探し方' : '공식 가입 화면 찾는 순서'}</a><a class="btn btn-line" href="#/community/fanclub/write?tpl=ask">${jaUi ? '掲示板で質問する' : '게시판에 물어보기'}</a></nav><nav class="browse-recovery-links" aria-label="${getLocale() === 'ja' ? '別の探し方' : '다른 탐색 방법'}"><a class="btn btn-line" href="#/artists">${t('s.artists')}</a><a class="btn btn-line" href="#/concerts">${t('s.concerts')}</a><a class="btn btn-line" href="#/releases">${t('s.releases')}</a></nav></div>`) : ''}
+    ${none ? emptyState(found.length ? (jaUi ? `「${stranger}」という名前のアーティスト・公演は見つかりませんでした` : `‘${stranger}’(이)라는 이름의 팀이나 공연은 찾지 못했습니다`) : t('s.none', { q }), `<div class="browse-search-recovery"><p>${getLocale() === 'ja' ? '表記やスペースを変えるか、アーティスト名の一部で検索してください。カテゴリからも探せます。' : '표기나 띄어쓰기를 바꾸거나 아티스트 이름의 일부로 검색해 보세요. 아래 목록에서도 찾아볼 수 있습니다.'}</p><p>${jaUi ? 'Lilacにまだないアーティストかもしれません。公式の入会ページを探す手順を見るか、掲示板で質問できます。' : 'Lilac에 아직 없는 팀일 수 있습니다. 공식 입회 화면을 직접 찾는 순서를 보거나 게시판에 물어볼 수 있습니다.'}</p><nav class="browse-recovery-links s-help" aria-label="${jaUi ? '一覧にないとき' : '목록에 없을 때'}"><a class="btn btn-solid" href="#/guide/fc?at=2">${jaUi ? '公式ページの探し方' : '공식 가입 화면 찾는 순서'}</a><a class="btn btn-line" href="#/community/fanclub/write?tpl=ask">${jaUi ? '掲示板で質問する' : '게시판에 물어보기'}</a></nav><nav class="browse-recovery-links" aria-label="${getLocale() === 'ja' ? '別の探し方' : '다른 탐색 방법'}"><a class="btn btn-line" href="#/artists">${t('s.artists')}</a><a class="btn btn-line" href="#/concerts">${t('s.concerts')}</a><a class="btn btn-line" href="#/releases">${t('s.releases')}</a></nav></div>`) : ''}
     ${r.artists.length ? `<section class="sec"><div class="sec-head"><h2>${t('s.artists')}</h2></div><div class="grid-artists">${r.artists.map(a=>'<div>'+artistCard(a)+'<a class="pl-link" href="#/fanclub/'+encodeURIComponent(a.id)+'">'+t('nav.fanclub')+' →</a></div>').join('')}</div></section>` : ''}
     ${guides.length ? `<section class="sec"><div class="sec-head"><h2>${jaUi ? 'ファンクラブ入会ガイド' : '팬클럽 가입 가이드'}</h2></div>${guides.map(([id, g]) => `<a class="pl-link" href="#/fanclub/${encodeURIComponent(id)}">${esc(g.name)} · ${esc(g.club)} →</a>`).join('')}</section>` : ''}
     ${team ? answers : ''}
@@ -88,7 +90,7 @@ function guestImport() {
   return `<div class="dg-import"><p>${ja ? `ログイン前にこのブラウザでフォローした${rest.length}組` : `로그인 전에 이 브라우저에서 팔로우한 ${rest.length}팀`}: ${esc(rest.slice(0, 5).map((x) => x.name).join(', '))}</p><button type="button" class="btn btn-line" id="guestImport">${ja ? 'アカウントに追加' : '계정에 추가'}</button></div>`;
 }
 
-/* 내가 쓴 글과 댓글 단 글: 답글을 확인하러 돌아오는 자리. 본인에게만 보이고, 알림을 보내지는 않는다 */
+/* 내가 쓴 글과 댓글 단 글: 답글을 확인하러 돌아오는 자리. 본인에게만 보인다 */
 async function drawMyTalk(root: HTMLElement, alive: () => boolean) {
   const box = root.querySelector<HTMLElement>('.my-talk-body');
   if (!box) return;
@@ -101,11 +103,34 @@ async function drawMyTalk(root: HTMLElement, alive: () => boolean) {
     const row = (x: TalkRow) => `<li><a href="#/community/${encodeURIComponent(x.board)}/${x.no}"><b data-content-original>${esc(x.title)}</b><small>${esc([where(x), when(x.at), ja ? `コメント ${x.cmt}` : `댓글 ${x.cmt}`, x.anon ? ct('cmt.anon') : ''].filter(Boolean).join(' · '))}</small>${x.unread ? `<em>${ja ? `新しい返信 ${x.unread}件` : `새 댓글 ${x.unread}개`}</em>` : ''}</a></li>`;
     const part = (title: string, xs: TalkRow[]) => (xs.length ? `<h3>${title}</h3><ul class="my-talk-list">${xs.slice(0, 5).map(row).join('')}</ul>${xs.length > 5 ? `<details class="my-talk-more"><summary>${ja ? `ほか ${xs.length - 5}件` : `${xs.length - 5}개 더 보기`}</summary><ul class="my-talk-list">${xs.slice(5).map(row).join('')}</ul></details>` : ''}` : '');
     box.innerHTML = r.posts.length || r.commented.length
-      ? `${part(ja ? '投稿した記事' : '내가 쓴 글', r.posts)}${part(ja ? 'コメントした記事' : '댓글 단 글', r.commented)}<p class="src-note">${ja ? '新しい返信はここに表示されます。プッシュ・メール通知はありません。' : '새 댓글은 여기에 표시됩니다. 푸시나 메일로는 알려 드리지 않습니다.'}</p>`
+      ? `${part(ja ? '投稿した記事' : '내가 쓴 글', r.posts)}${part(ja ? 'コメントした記事' : '댓글 단 글', r.commented)}<div class="my-push" aria-live="polite"></div>`
       : emptyState(ja ? 'まだ投稿やコメントがありません' : '아직 쓴 글이나 댓글이 없습니다', `<a class="btn btn-line" href="#/community/fanclub/write?tpl=ask">${ja ? '質問を書く' : '질문 쓰기'}</a>`);
+    void drawPush(box, alive);
     if (params().get('at') === 'talk') { const s = root.querySelector<HTMLElement>('#myTalk'); s?.scrollIntoView({ block: 'start' }); s?.focus({ preventScroll: true }); }
   };
   await load();
+}
+/* 새 댓글 알림 켜기. 지원하지 않는 브라우저에서는 되는 방법만 알려 준다 */
+async function drawPush(box: HTMLElement, alive: () => boolean) {
+  const at = box.querySelector<HTMLElement>('.my-push');
+  if (!at) return;
+  const ja = getLocale() === 'ja', s = await pushState().catch(() => 'unsupported' as const);
+  if (!alive() || !at.isConnected) return;
+  const say = (x: string) => `<p class="src-note">${x}</p>`;
+  if (s === 'unsupported') {
+    at.innerHTML = say(needsHomeScreen()
+      ? (ja ? '共有メニューの「ホーム画面に追加」からLilacを開くと、新しいコメントの通知を受け取れます。' : '공유 메뉴에서 「홈 화면에 추가」한 Lilac을 열면 새 댓글 알림을 받을 수 있습니다.')
+      : (ja ? '新しい返信はここに表示されます。このブラウザは通知に対応していません。' : '새 댓글은 여기에 표시됩니다. 이 브라우저는 알림을 지원하지 않습니다.'));
+    return;
+  }
+  if (s === 'denied') { at.innerHTML = say(ja ? '通知がブロックされています。ブラウザのサイト設定で許可すると受け取れます。' : '알림이 차단돼 있습니다. 브라우저의 사이트 설정에서 허용하면 받을 수 있습니다.'); return; }
+  at.innerHTML = `<button type="button" class="btn btn-line" data-push>${s === 'on' ? (ja ? 'コメント通知をオフにする' : '새 댓글 알림 끄기') : (ja ? '新しいコメントを通知で受け取る' : '새 댓글 알림 받기')}</button>${say(s === 'on' ? (ja ? 'このブラウザに通知します。' : '이 브라우저로 알려 드립니다.') : (ja ? '自分の投稿にコメントが付くと、サイトを閉じていても知らせます。' : '내 글에 댓글이 달리면 사이트를 닫아 두어도 알려 드립니다.'))}`;
+  at.querySelector<HTMLButtonElement>('[data-push]')!.addEventListener('click', async (e) => {
+    const b = e.currentTarget as HTMLButtonElement; b.disabled = true;
+    try { if (s === 'on') await pushOff(); else await pushOn(); }
+    catch { toast(ja ? '通知を設定できませんでした。もう一度お試しください。' : '알림을 설정하지 못했습니다. 다시 시도해 주세요.'); }
+    if (alive()) { await drawPush(box, alive); box.querySelector<HTMLElement>('[data-push]')?.focus(); }
+  });
 }
 interface TalkRow { board: string; no: number; title: string; at: string; cmt: number; anon?: boolean; replies: number; unread: number; gallery: { id: string; kind: 'general' | 'artist'; artist?: ArtistLite } | null }
 

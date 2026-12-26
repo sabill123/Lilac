@@ -8,12 +8,16 @@
 !frontend/vite.config.ts
 !frontend/notice-pages.mjs
 !frontend/fanclub-pages.mjs
+!frontend/guide-pages.mjs
+!frontend/page-shell.mjs
+!frontend/schedule-pages.mjs
 !frontend/src
 !frontend/src/**
 !frontend/public
 !frontend/public/**
 !api
 !api/photo.mjs
+!api/schedule.mjs
 !api/package.json
 !backend
 !backend/package.json

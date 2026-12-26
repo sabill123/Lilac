@@ -9,6 +9,7 @@ export interface CoverData { artistRanking?:CoverRanking; edition?:string; cover
 export interface CoverMedia { image:string; kind:'album'|'concert'; title:string; sourceUrl:string }
 export interface CoverSlide { planHref?:string; key:string; name:string; artistId:string; image:string; photo:true; concert:Concert|null; secondary:CoverMedia; portraitSource:string; portraitCheckedAt:string; release:Release|null }
 export const COVER_FRAME_MS=6000;
+export const COVER_SLOW_MS=2500, COVER_SKIP_MS=8000;
 const L = (ko:string,ja:string) => getLocale()==='ja'?ja:ko;
 function ownedCandidates(d:CoverData) {
   const wanted=d.edition==='kr'?'jp':d.edition==='jp'?'kr':null;
@@ -99,7 +100,9 @@ export function mountHomeCover(root:HTMLElement,d:CoverData,signal:AbortSignal):
   const loaders=new Map<string,HTMLImageElement>();
   const live=()=>!signal.aborted&&host.isConnected;
   const focusHolds=()=>document.activeElement!==motion&&host.contains(document.activeElement);
-  const nextStep=()=>phase===0?{index,phase:1 as const}:{index:(index+1)%slides.length,phase:0 as const};
+  /* 사진 서버가 느릴 때: 자동 넘김은 그 사진을 건너뛰고, 직접 고른 가수는 이름·일정부터 보여 준 뒤 사진을 채운다 */
+  let slow=0,skipped:{index:number;phase:0|1}|null=null;
+  const nextStep=()=>{const at=skipped||{index,phase};return at.phase===0?{index:at.index,phase:1 as const}:{index:(at.index+1)%slides.length,phase:0 as const};};
   /* 줄인 사진을 못 받은 가수는 공식 원본으로 한 번 되돌린다 */
   const useOriginal=new Set<string>();
   const profileSrc=(s:CoverSlide)=>useOriginal.has(s.image)?s.image:photoSrc(s.image,1600);
@@ -138,7 +141,7 @@ export function mountHomeCover(root:HTMLElement,d:CoverData,signal:AbortSignal):
     watch();
   };
   const commit=(next:number,nextPhase:0|1)=>{
-    if(!live())return;pending=false;pendingAutomatic=false;index=((next%slides.length)+slides.length)%slides.length;phase=nextPhase;
+    if(!live())return;clearTimeout(slow);skipped=null;pending=false;pendingAutomatic=false;index=((next%slides.length)+slides.length)%slides.length;phase=nextPhase;
     visual.classList.remove('has-image-error');visual.setAttribute('aria-busy','false');visual.setAttribute('data-cover-kind',phase?slides[index].secondary.kind:'profile');visual.setAttribute('aria-labelledby','coverTab'+index);
     fx?.beforeSlide();
     visual.innerHTML=coverVisual(slides[index],phase,profileSrc(slides[index]));belt.innerHTML=coverBelt(slides[index],d.artistRanking);host.querySelector('.cover-count')!.textContent=`${index+1} / ${slides.length}`;
@@ -146,7 +149,7 @@ export function mountHomeCover(root:HTMLElement,d:CoverData,signal:AbortSignal):
   };
   const go=(next:number,nextPhase:0|1=0,automatic=false)=>{
     if(!live())return;const target=((next%slides.length)+slides.length)%slides.length,token=++request;
-    clearInterval(timer);timer=0;pending=true;pendingAutomatic=automatic;const image=preload(srcFor(target,nextPhase));
+    clearInterval(timer);clearTimeout(slow);timer=0;pending=true;pendingAutomatic=automatic;const image=preload(srcFor(target,nextPhase));
     const apply=()=>{if(!live()||request!==token)return;if(automatic&&(paused||reduce.matches||!inView||document.hidden||hover||focusHolds())){pending=false;visual.setAttribute('aria-busy','false');restart();return;}commit(target,nextPhase);};
     const fail=()=>{if(!live()||request!==token)return;if(retryOriginal(slides[target],nextPhase)){go(target,nextPhase,automatic);return;}pending=false;visual.setAttribute('aria-busy','false');const msg=visual.querySelector<HTMLElement>('.cover-image-error');if(msg){msg.textContent=L('다음 이미지를 불러오지 못했습니다. 다시 넘기거나 원문을 확인하세요.','次の画像を取得できませんでした。もう一度切り替えるか原文をご確認ください。');msg.hidden=false;}};
     if(image.complete){if(image.naturalWidth)apply();else fail();return;}
@@ -154,6 +157,11 @@ export function mountHomeCover(root:HTMLElement,d:CoverData,signal:AbortSignal):
     visual.setAttribute('aria-busy','true');
     image.addEventListener('load',apply,{once:true,signal});
     image.addEventListener('error',fail,{once:true,signal});
+    slow=window.setTimeout(()=>{
+      if(!live()||request!==token||!pending)return;
+      if(!automatic){commit(target,nextPhase);return;}
+      request++;pending=false;pendingAutomatic=false;skipped={index:target,phase:nextPhase};visual.setAttribute('aria-busy','false');restart();
+    },automatic?COVER_SKIP_MS:COVER_SLOW_MS);
   };
   const sync=()=>{fx?.motion(paused||reduce.matches);motion.title=L('자동 넘김과 사진·디스크 효과','自動再生と写真・ディスクの動き');motion.disabled=reduce.matches;motion.setAttribute('aria-pressed',String(paused||reduce.matches));motion.setAttribute('aria-label',reduce.matches?L('모션 줄이기 설정 적용 중','モーション軽減設定を適用中'):paused?L('자동 넘김 재개','自動再生を再開'):L('자동 넘김 정지','自動再生を停止'));motion.innerHTML=icon(paused||reduce.matches?'i-play':'i-pause');};
   tabs.forEach((b,i)=>b.addEventListener('click',()=>go(i,0),{signal}));
@@ -166,7 +174,7 @@ export function mountHomeCover(root:HTMLElement,d:CoverData,signal:AbortSignal):
   visual.addEventListener('pointerup',e=>{if(!down)return;const dx=e.clientX-down.x,dy=e.clientY-down.y;down=null;if(Math.abs(dx)>48&&Math.abs(dx)>Math.abs(dy)*1.4)go(index+(dx<0?1:-1),0);},{signal});
   visual.addEventListener('pointercancel',()=>{down=null},{signal});reduce.addEventListener('change',()=>{if(reduce.matches&&pending&&pendingAutomatic){request++;pending=false;pendingAutomatic=false;visual.setAttribute('aria-busy','false');}sync();restart();},{signal});
   const observer=new IntersectionObserver(([entry])=>{inView=entry.isIntersecting;});observer.observe(visual);
-  signal.addEventListener('abort',()=>{request++;clearInterval(timer);observer.disconnect();down=null;for(const image of loaders.values()){image.removeAttribute('src');}loaders.clear();},{once:true});
+  signal.addEventListener('abort',()=>{request++;clearInterval(timer);clearTimeout(slow);observer.disconnect();down=null;for(const image of loaders.values()){image.removeAttribute('src');}loaders.clear();},{once:true});
   flip?.addEventListener('click',()=>go(index,phase===0?1:0),{signal});
   reflect();
   if (host.ownerDocument && flip) {

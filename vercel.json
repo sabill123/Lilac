@@ -10,6 +10,9 @@
   "functions": {
     "api/photo.mjs": {
       "maxDuration": 40
+    },
+    "api/schedule.mjs": {
+      "maxDuration": 45
     }
   },
   "routes": [
@@ -41,6 +44,22 @@
         }
       ],
       "dest": "/api/photo"
+    },
+    {
+      "src": "/schedule/(ko|ja)/(concerts|tickets)/?",
+      "dest": "/api/schedule?lang=$1&view=$2"
+    },
+    {
+      "src": "/schedule/(ko|ja)/rss\\.xml",
+      "dest": "/api/schedule?lang=$1&view=rss"
+    },
+    {
+      "src": "/schedule/(ko|ja)/tickets\\.ics",
+      "dest": "/api/schedule?lang=$1&view=ics"
+    },
+    {
+      "src": "/sitemap-live\\.xml",
+      "dest": "/api/schedule?view=sitemap"
     },
     {
       "src": "/api/(.*)",

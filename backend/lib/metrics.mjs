@@ -62,11 +62,18 @@ export function createMetrics({ readJson, writeJson, now = () => Date.now(), flu
   const timer = flushMs > 0 ? setInterval(() => { void flush(); }, flushMs) : null;
   timer?.unref?.();
   const rows = (n) => Object.keys(state.days).sort().slice(-n).map((date) => ({ date, ...state.days[date] }));
-  /* 공개 요약: 날짜별 합계만. 유입 경로·화면별 수는 관리자용에만 싣는다 */
+  /* 유입을 네 갈래로만 묶는다. 어느 사이트인지는 공개하지 않는다 */
+  const channel = (h) => (h === 'direct' ? 'direct' : /^(google|bing|duckduckgo|yandex)\.|(^|\.)search\.(naver|daum|yahoo)\./.test(h) ? 'search' : 'other');
+  /* 공개 요약: 날짜별 합계와, 우리가 링크에 붙인 utm_source·검색/직접/그 밖의 합계만. 사이트별·화면별 수는 관리자용에만 싣는다 */
   async function summary(n = 14) {
     await load();
     const days = rows(Math.min(Math.max(Number(n) || 14, 1), KEEP_DAYS)).map(({ date, views, visitors, signups, posts }) => ({ date, views, visitors, signups, posts }));
-    return { timezone: 'Asia/Seoul', days, total: days.reduce((a, x) => ({ views: a.views + x.views, visitors: a.visitors + x.visitors, signups: a.signups + x.signups, posts: a.posts + x.posts }), { views: 0, visitors: 0, signups: 0, posts: 0 }), note: 'visitors = 날짜별 방문자 수의 합(여러 날 온 사람은 날마다 한 번씩 센다). 검색 로봇은 뺀다.' };
+    const source = { search: 0, direct: 0, other: 0 }, campaign = {};
+    for (const x of rows(Math.min(Math.max(Number(n) || 14, 1), KEEP_DAYS))) {
+      for (const [h, c] of Object.entries(x.refs || {})) source[channel(h)] += c;
+      for (const [u, c] of Object.entries(x.utm || {})) if (/^(dc|rss|calendar|push|x|insta|threads|naver|theqoo)(-[a-z0-9-]{1,24})?$/.test(u)) campaign[u] = (campaign[u] || 0) + c;
+    }
+    return { timezone: 'Asia/Seoul', days, source, campaign, total: days.reduce((a, x) => ({ views: a.views + x.views, visitors: a.visitors + x.visitors, signups: a.signups + x.signups, posts: a.posts + x.posts }), { views: 0, visitors: 0, signups: 0, posts: 0 }), note: 'visitors = 날짜별 방문자 수의 합(여러 날 온 사람은 날마다 한 번씩 센다). 검색 로봇은 뺀다.' };
   }
   async function detail(n = 14) { await load(); return { timezone: 'Asia/Seoul', days: rows(Math.min(Math.max(Number(n) || 14, 1), KEEP_DAYS)) }; }
   return { hit, count, flush, summary, detail, stop: () => timer && clearInterval(timer) };

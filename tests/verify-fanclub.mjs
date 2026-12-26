@@ -174,5 +174,17 @@ globalThis.fetch = origFetch;
   ok('지난 연도 제목의 투어는 그 해 날짜로(미래로 밀지 않음)', r.shows.every((x) => x.date.startsWith('2023-')), JSON.stringify(r.shows));
 }
 
+/* 소니뮤직솔루션즈 팬클럽 표: 이름과 「受付期間」이 한 줄, 화면 제목은 팬클럽 이름뿐, 위에 소식 날짜가 있다 (King Gnu 특설 화면에서 확인한 배치) */
+{
+  const n = new Date('2026-12-26T12:00:00+09:00');
+  const r = parseSalesPage(page('<p>2026</p><p>11.30</p><p>グッズ公開!</p><h2>SCHEDULE</h2><p>TOKYO</p><p>東京ドーム</p><p>2.17</p><p>wed</p><p>OPEN 16:30 / START 18:30</p><p>2.18</p><p>thu</p><p>OPEN 16:30 / START 18:30</p><h2>TICKET</h2><h3>King Gnu＜オフィシャル＞先行受付 <span>(抽選)</span> 受付期間</h3><p>2026/12/25(金)18:00～2027/1/4(月)23:59</p><h3>LEncoreカード会員（有料）先行受付 受付期間</h3><p>2027/1/12(火)18:00～2027/1/18(月)23:59</p><h3>「CLUB GNU」チケット2次受付 受付期間</h3><p>11月10日(火)18:00～11月19日(木)23:59</p>', 'King Gnuオフィシャルファンクラブ「CLUB GNU」'), 'https://club.example/s/n90/page/sp_kickoff', { fcName: 'CLUB GNU', title: 'Opening Live “KICK OFF”', now: n });
+  ok('이름과 접수기간이 한 줄에 붙어도 세 접수를 읽는다', r.sales.length === 3 && r.sales[0].end === '2027-01-04T23:59:00+09:00', JSON.stringify(r.sales));
+  ok('공식 선행은 누구나, 카드 회원 선행은 팬클럽 선행이 아니다', r.sales[0].isPublic && !r.sales[1].fcFirst && r.sales[2].fcFirst);
+  ok('소식 날짜는 공연이 아니고 이틀 공연을 모두 읽는다', r.shows.map((x) => x.date).join() === '2027-02-17,2027-02-18', JSON.stringify(r.shows));
+  ok('화면 제목이 팬클럽 이름뿐이면 링크의 공연 이름을 쓴다', r.title === 'Opening Live “KICK OFF”');
+  const past = parseSalesPage(page('<h2>SCHEDULE</h2><p>10.23 GORILLA HALL OSAKA</p>', 'ファンクラブ'), 'https://club.example/s/n90/page/sp_x', { title: 'Yu Seki 2026 Tour', now: n });
+  ok('끝난 투어를 다음 해 공연으로 밀지 않는다', past.shows.every((x) => x.date.startsWith('2026')), JSON.stringify(past.shows));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

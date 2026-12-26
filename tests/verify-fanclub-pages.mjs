@@ -40,5 +40,5 @@ const noOvs = guidePage(items.find((x) => x.id === 'snow-man'), 0, []);
 check('해외 코스가 없는 팀은 규정 메모를 보여 주고 순서 아닌 내용을 순서로 쓰지 않는다', noOvs.includes('회원규약') && !noOvs.includes('<ol class="steps">'));
 check('악성 문자열은 태그로 들어가지 않는다', !guidePage({ id: 'x', checked: '2026-12-22', direct: false, g: { name: '<img src=x onerror=1>', club: '"><script>', entry: 'javascript:alert(1)', intro: ['a', 'b'], jp: [{ title: ['t', 't'], price: '<b>', note: ['', ''], pay: ['', ''], renew: ['', ''] }], sources: ['http://plain.example/', 'https://ok.example/'] } }, 0, []).match(/<img|"><script>|javascript:|href="http:/));
 const sm = sitemap(items);
-check('사이트맵: 홈 + 목록 2 + 팀별 60, 예시 도메인 없음', (sm.match(/<loc>/g) || []).length === 67 && items.every((x) => sm.includes(SITE + pathOf('ko', x.id)) && sm.includes(SITE + pathOf('ja', x.id))) && !sm.includes('example') && sm.includes('<lastmod>2026-12-22</lastmod>'));
+check('사이트맵: 홈 + 목록 2 + 팀별 64 + 예매 안내 8, 예시 도메인 없음', (sm.match(/<loc>/g) || []).length === 3 + items.length * 2 + 8 && items.every((x) => sm.includes(SITE + pathOf('ko', x.id)) && sm.includes(SITE + pathOf('ja', x.id))) && !sm.includes('example') && sm.includes('<lastmod>2026-12-22</lastmod>'));
 console.log(`PASS fanclub static pages: ${pass} checks`);

@@ -470,6 +470,6 @@ async function renderWrite(root: HTMLElement, alive: () => boolean, id: string, 
     startTitle: round ? ('[' + label + '] ' + round.name + ' ').slice(0, 46) : '',
     template: !mine && /^(join|pay|ask)$/.test(tpl) ? tpl : undefined,
     hint: linked ? '<a class="pl-link" href="#/plan/' + linked.slug + '">' + esc(linked.title) + (round ? ' · ' + esc(round.name) : '') + '</a>' : '',
-    onDone: (no) => { if (!mine) toast(L('등록했습니다. 답글은 MY의 「내 글과 댓글」에서 확인할 수 있습니다.', '投稿しました。返信はマイページの「自分の投稿とコメント」で確認できます。')); location.hash = `#/community/${enc(b.id)}/${no}`; },
+    onDone: (no) => { if (!mine) toast(L('등록했습니다. MY의 「내 글과 댓글」에서 답글을 보고 알림도 켤 수 있습니다.', '投稿しました。マイページの「自分の投稿とコメント」で返信の確認と通知の設定ができます。')); location.hash = `#/community/${enc(b.id)}/${no}`; },
   });
 }

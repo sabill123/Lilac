@@ -82,6 +82,23 @@ function platformOf(url) {
   return null;
 }
 
+const SMS_PATH = /\/s\/n?\d+\//;
+/* 팬클럽이 /s/n90/page/… 주소를 쓰는 플랫폼(소니뮤직솔루션즈)이면 투어 특설 화면이 공식 사이트가 아니라 팬클럽 첫 화면에만 걸린다.
+   {주소: 링크에 적힌 공연 이름} — 특설 화면의 제목은 팬클럽 이름뿐이라 공연 이름은 링크에서만 얻는다 */
+async function platformTours(...urls) {
+  const at = urls.find((u) => SMS_PATH.test(String(u || '')));
+  if (!at) return {};
+  const root = new URL('/', at), out = {};
+  try {
+    for (const l of links(await fetchJa(root.href, { timeout: 10000, retries: 0 }), root.href)) {
+      const u = new URL(l.href);
+      if (u.host !== root.host || !SMS_PATH.test(u.pathname) || !/\/page\/sp_/.test(u.pathname) || !/TOUR|LIVE|ツアー|ライブ|公演|先行|チケット/i.test(l.label)) continue;
+      u.searchParams.delete('ima');
+      if (!out[u.href] && Object.keys(out).length < 4) out[u.href] = l.label.replace(/^「([^「」]+)」$/, '$1');
+    }
+  } catch { /* 첫 화면을 못 읽으면 공식 사이트에서 찾은 것만 */ }
+  return out;
+}
 export async function discoverFanclub(officialUrl) {
   if (!officialUrl || /music\.apple\.com|spotify|wikipedia/.test(officialUrl)) return null;
   const home = await fetchJa(officialUrl, { timeout: 10000, retries: 1 });
@@ -112,7 +129,10 @@ export async function discoverFanclub(officialUrl) {
       else if (/plusmember\.jp|\/static\/original\/fanclub/.test(fcHtml)) entry = { href: new URL('/feature/entry', top.href).href, label: '新規入会' };
     } catch { /* 팬클럽 첫 화면 실패 */ }
   }
-  if (!entry && !top) return { found: false, official: officialUrl, checkedAt: new Date().toISOString() };
+  if (!entry && !top) {
+    const sms = await platformTours(officialUrl);
+    return { found: false, official: officialUrl, ...(Object.keys(sms).length ? { tourLinks: Object.keys(sms), tourTitles: sms } : {}), checkedAt: new Date().toISOString() };
+  }
   const fcHome = top?.href || (embedded ? officialUrl : entry?.href) || null;
   // 투어·티켓 후보 페이지 (공식 사이트 + 팬클럽 사이트의 링크)
   const tourLinks = ls.filter((l) => {
@@ -121,6 +141,8 @@ export async function discoverFanclub(officialUrl) {
     const same = host === siteHost || host.endsWith(`.${siteHost}`) || FC_HOST.test(host);
     return same && !NOT_FC.test(l.href) && (/\/feature\/[^?#]*(tour|live|arena|dome|stadium|hall|fanclub|fc|ticket|concert)/i.test(l.href) || /\/ticket\/?(\?|$)/i.test(l.href) || /TOUR|ツアー|ライブ|公演|先行|チケット/.test(l.label));
   }).map((l) => l.href);
+  const sms = await platformTours(fcHome, entry?.href);
+  tourLinks.push(...Object.keys(sms));
   return {
     found: true,
     official: officialUrl,
@@ -129,6 +151,7 @@ export async function discoverFanclub(officialUrl) {
     entry: (() => { const e = entry?.href || null; try { if (e && fcHome && /\/account\/(register|login)/.test(new URL(e).pathname)) return fcHome; } catch { /* 주소 오류 */ } return e; })(),
     platform: platformOf(entry?.href) || platformOf(fcHome) || (embedded ? 'PLUS MEMBER' : null),
     tourLinks: [...new Set(tourLinks.map((h) => h.replace(/[?&]_normalbrowse_=1/, '')))].slice(0, 6),
+    ...(Object.keys(sms).length ? { tourTitles: sms } : {}),
     checkedAt: new Date().toISOString(),
   };
 }
@@ -518,18 +541,24 @@ const CITY = [
 const SECTION_END = /^(GOODS|ATTENTION|TICKETS?|CONTACT|NEWS|Q ?& ?A|FAQ|SPECIAL|AREA ?MAP|グッズ|注意事項|チケット|お問い?合わせ|物販)$/i;
 // 공연장 이름만으로 나라가 드러나는 곳
 const KR_VENUE = /INSPIRE ARENA|KSPO|고척|GOCHEOK|올림픽|OLYMPIC HALL|핸드볼경기장|체조경기장|잠실|JAMSIL|YES24 ?LIVE|BEXCO|벡스코|킨텍스|KINTEX|ソウル|서울|인스파이어/i;
+/* 일정 표의 제목. 위쪽 소식 목록의 날짜·해를 공연 표로 끌고 내려오지 않게 끊는다 */
+const SCHEDULE_HEAD = /^(LIVE |TOUR )?SCHEDULE$|^(公演)?日程$/i;
 const NOT_SHOW = /受付|入金|当落|発表|発送|登録|締切|まで|≪|公開|決定|お知らせ|ご案内|MAP|中止|延期|販売|グッズ|物販|開催を予定|予定しており|場所[:：]|[「」、。]|\d{1,2}:\d{2}\s*[〜~～]|公演\]/;
 const SDATE = /(?:(\d{4})\s*[年/.\s]\s*)?(\d{1,2})\s*[月/.]\s*(\d{1,2})\s*日?/;
 
-export async function fanclubSales(pageUrl, { fcName = null } = {}) {
+export async function fanclubSales(pageUrl, { fcName = null, title = null } = {}) {
   const html = await fetchJa(pageUrl, { timeout: 10000, retries: 1 });
-  return parseSalesPage(html, pageUrl, { fcName });
+  return parseSalesPage(html, pageUrl, { fcName, title });
 }
 
 /* 네트워크 없이 HTML만으로 — 테스트가 배치별 규칙을 고정한다 */
-export function parseSalesPage(html, pageUrl, { fcName = null, now = new Date() } = {}) {
-  const lines = text(html).map((l) => halfwidth(l));
-  const pageTitle = ((html.match(/<meta property="og:title" content="([^"]+)"/) || [])[1] || (html.match(/<title>([^<]*)/) || [])[1] || '').replace(/\s+/g, ' ').replace(/[｜|].*$/, '').trim();
+export function parseSalesPage(html, pageUrl, { fcName = null, title = null, now = new Date() } = {}) {
+  /* 접수 이름과 「受付期間」이 한 줄에 붙은 표(소니뮤직솔루션즈 팬클럽)는 두 줄로 나눈다. 바로 다음 줄이 날짜일 때만 */
+  const raw = text(html).map((l) => halfwidth(l));
+  const lines = raw.flatMap((l, i) => { const m = /^(.{2,70}\S)\s+(受付期間)$/.exec(l); return m && SDATE.test((raw[i + 1] || '').slice(0, 12)) ? [m[1], m[2]] : [l]; });
+  const ownTitle = ((html.match(/<meta property="og:title" content="([^"]+)"/) || [])[1] || (html.match(/<title>([^<]*)/) || [])[1] || '').replace(/\s+/g, ' ').replace(/[｜|].*$/, '').trim();
+  /* 화면 제목이 팬클럽 이름뿐이면 그 화면으로 이어진 링크의 글(공연 이름)을 쓴다. 해 표기("2026 Tour")도 여기서 읽는다 */
+  const pageTitle = title && (!ownTitle || /ファンクラブ|FAN ?CLUB/i.test(ownTitle)) ? halfwidth(title) : ownTitle;
   const year = now.getFullYear();
   /* 연도 없는 공연일: 페이지 제목·주소에 올해 이후 연도가 있으면 그 해("【2027】… TOUR 2027"),
      없으면 이미 두 달 넘게 지난 날짜는 다음 해로 본다(지난 회차로 잘못 버려지지 않게) */
@@ -568,9 +597,11 @@ export function parseSalesPage(html, pageUrl, { fcName = null, now = new Date() 
     const condition = condIdx >= 0 ? ctxLines.slice(condIdx + 1, condIdx + 3).join(' ').replace(/[┗└→][^/]*?(こちら|はこちら)\s*/g, '').replace(/\s*(新規入会|ご入会)は\s*こちら.*$/, '').replace(/\s+/g, ' ').trim().slice(0, 140) || null : null;
     const ctx = `${label} ${ctxLines.join(' ')}`;
     const fcOnly0 = /ともに[^。]{0,90}(会員|FAN CLUB|ファンクラブ)|会員限定|ファンクラブ限定|FC限定|会員のみ|会員の方のみ/.test(ctx);
-    const isPublic = /どなたでも|どなた様でも|会員登録不要|会員でなくても/.test(ctx) || (/セブン|ローソン|ローチケ|ぴあ|イープラス|e\+|プレイガイド|一般発売|一般先行|一般抽選|一般受付|一般販売|オフィシャル先行|公式先行/.test(label) && !(fcName && label.includes(fcName)) && !/会員/.test(label));
+    const isPublic = /どなたでも|どなた様でも|会員登録不要|会員でなくても/.test(ctx) || (/セブン|ローソン|ローチケ|ぴあ|イープラス|e\+|プレイガイド|一般発売|一般先行|一般抽選|一般受付|一般販売|オフィシャル[>＞]?\s*先行|公式先行|プレリクエスト|LEncore|Pontaパス/.test(label) && !(fcName && label.includes(fcName)) && !/会員/.test(label));
     const fcOnly = fcOnly0 && !/どなたでも/.test(ctx);
-    const fcFirst = !isPublic && (/会員先行|ファンクラブ先行|FC先行|全会員先行|年会員|会員\S*先行|OFFICIAL FAN CLUB|VAWS|会員さま/.test(ctx) || !!(fcName && ctx.includes(fcName)));
+    /* 카드사·통신사·예매처 유료 회원 선행은 팬클럽 선행이 아니다 */
+    const otherClub = /LEncore|Pontaパス|ローチケ|HMV/.test(label) && !(fcName && label.includes(fcName));
+    const fcFirst = !isPublic && !otherClub && (/会員先行|ファンクラブ先行|FC先行|全会員先行|年会員|会員\S*先行|OFFICIAL FAN CLUB|VAWS|会員さま/.test(ctx) || !!(fcName && ctx.includes(fcName)));
     const overseas = /海外在住|海外にお住まい|Overseas|海外の方/.test(label + ' ' + (condition || ''));
     const noJpPhone = /日本の携帯電話番号をお持ちでない[^。]{0,20}海外在住の方でも/.test(ctx);
     const trade = /トレード|リセール/.test(label + ' ' + (lines[i - 1] || ''));
@@ -603,10 +634,10 @@ export function parseSalesPage(html, pageUrl, { fcName = null, now = new Date() 
   let lastVenue = null;
   let lastVenueIdx = -1;
   // 공연장 줄과 날짜 사이에는 날짜·시간 줄만 있어야 같은 표로 본다
-  const tableFiller = (x) => startsDate(x) || /^(OPEN|START|開場|開演|Open|Start)|^\d{1,2}[:：]\d{2}|^[(（][^)）]{0,30}[)）]$|現地時間/i.test(x.trim());
+  const tableFiller = (x) => startsDate(x) || weekdayOnly(x) || /^(OPEN|START|開場|開演|Open|Start)|^\d{1,2}[:：]\d{2}|^[(（][^)）]{0,30}[)）]$|現地時間/i.test(x.trim());
   lines.forEach((l, i) => {
     const tl = l.trim();
-    if (SECTION_END.test(tl)) { region = null; lastVenue = null; tableYear = null; return; }
+    if (SECTION_END.test(tl) || SCHEDULE_HEAD.test(tl)) { region = null; lastVenue = null; tableYear = null; return; }
     const yl = yearLine(tl);
     if (yl) { tableYear = startsDate(lines[i + 1]) ? yl : null; return; }
     const city = CITY.find(([, re]) => re.test(tl));
@@ -626,7 +657,7 @@ export function parseSalesPage(html, pageUrl, { fcName = null, now = new Date() 
       const block = lines.slice(i + 1, i + 1 + skip).some(dateOnly) ? skip : 0;
       for (let k = 1 + block; k <= 5 + block && !cand; k++) {
         const x = lines[i + k] || '';
-        if (startsDate(x) || SECTION_END.test(x.trim()) || x.length > 44 || /[。、]/.test(x)) break;
+        if (startsDate(x) || SECTION_END.test(x.trim()) || SCHEDULE_HEAD.test(x.trim()) || x.length > 44 || /[。、]/.test(x)) break;
         if (isVenueLine(x)) cand = x;
       }
     }
@@ -697,7 +728,7 @@ export async function fanclubFor(officialUrl) {
   const pages = [];
   for (const u of d.tourLinks || []) {
     try {
-      const p = await fanclubSales(u, { fcName: facts?.name || null });
+      const p = await fanclubSales(u, { fcName: facts?.name || null, title: d.tourTitles?.[u] || null });
       if (p.sales.length || p.shows.length) pages.push(p);
     } catch { /* 페이지 하나 실패는 건너뜀 */ }
   }
